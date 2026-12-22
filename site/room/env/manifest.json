@@ -128,5 +128,87 @@
       "bytes": 135800,
       "skipped": true
     }
+  },
+  "curtain": {
+    "crop": [
+      0.6,
+      0.37,
+      1.0,
+      0.97
+    ],
+    "cols": 5,
+    "rows": 4,
+    "frames": 20,
+    "frameW": 384,
+    "frameH": 576,
+    "atlases": {
+      "curtain_atlas_sunset": {
+        "key": "curtain_atlas_sunset",
+        "w": 384,
+        "h": 576,
+        "cols": 5,
+        "rows": 4,
+        "frames": 20,
+        "spp": 24,
+        "s": 292.0,
+        "bytes": 492994
+      },
+      "curtain_atlas_morning": {
+        "key": "curtain_atlas_morning",
+        "w": 384,
+        "h": 576,
+        "cols": 5,
+        "rows": 4,
+        "frames": 20,
+        "spp": 24,
+        "s": 328.4,
+        "bytes": 478796
+      },
+      "curtain_atlas_afternoon": {
+        "key": "curtain_atlas_afternoon",
+        "w": 384,
+        "h": 576,
+        "cols": 5,
+        "rows": 4,
+        "frames": 20,
+        "spp": 24,
+        "s": 650.2,
+        "bytes": 471064
+      },
+      "curtain_atlas_night": {
+        "key": "curtain_atlas_night",
+        "w": 384,
+        "h": 576,
+        "cols": 5,
+        "rows": 4,
+        "frames": 20,
+        "spp": 24,
+        "s": 561.0,
+        "bytes": 446099
+      },
+      "curtain_atlas_lamp": {
+        "key": "curtain_atlas_lamp",
+        "w": 384,
+        "h": 576,
+        "cols": 5,
+        "rows": 4,
+        "frames": 20,
+        "spp": 16,
+        "s": 247.8,
+        "bytes": 325896
+      },
+      "curtain_atlas_fairy": {
+        "key": "curtain_atlas_fairy",
+        "w": 384,
+        "h": 576,
+        "cols": 5,
+        "rows": 4,
+        "frames": 20,
+        "spp": 16,
+        "s": 220.8,
+        "bytes": 269010
+      }
+    },
+    "totalBytes": 2483859
   }
 }

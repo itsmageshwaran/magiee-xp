@@ -112,9 +112,13 @@ function projector(c) {
 const PN = 0.1, PF = 14;
 const projA = projector(meta.camA), projB = projector(meta.camB);
 const roomMat = new THREE.ShaderMaterial({
-  uniforms: { tA: { value: texA }, tAoff: { value: texA }, tB: { value: texA }, tAClosed: { value: texA },
+  uniforms: { tA: { value: texA }, tB: { value: texA }, tAClosed: { value: texA },
               tALamp: { value: texA }, tAFairy: { value: texA }, tALampClosed: { value: texA }, tAFairyClosed: { value: texA },
               tBLamp: { value: texA }, tBFairy: { value: texA },
+              tCEnv: { value: texA }, tCEnvTo: { value: texA }, tCLamp: { value: texA }, tCFairy: { value: texA },
+              uHasAtlas: { value: 0 }, uCFrame: { value: -1 }, uCSwap: { value: 0 },
+              uCCrop: { value: new THREE.Vector4(0.60, 0.37, 1.00, 0.97) },
+              uCGrid: { value: new THREE.Vector3(5, 4, 20) },
               uVPa: { value: projA.vp }, uVPb: { value: projB.vp }, tDa: { value: null }, tDb: { value: null },
               uCa: { value: projA.cam.position.clone() }, uCb: { value: projB.cam.position.clone() },
               uMixB: { value: 0 }, uHasB: { value: 0 }, uLamp: { value: 1 }, uHasOff: { value: 0 },
@@ -126,8 +130,11 @@ const roomMat = new THREE.ShaderMaterial({
     uniform mat4 uVPa, uVPb; varying vec4 vPa, vPb; varying vec3 vW;
     void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vPa = uVPa * w; vPb = uVPb * w; gl_Position = projectionMatrix * viewMatrix * w; }`,
   fragmentShader: `
-    uniform sampler2D tA, tAoff, tB, tAClosed, tALamp, tAFairy, tALampClosed, tAFairyClosed, tBLamp, tBFairy, tDa, tDb;
-    uniform float uMixB, uHasB, uLamp, uHasOff, uFairy, uClosed, uHdr, uExposure, uKenc, uMaxY, uLip, uB0, uBs;
+    // Strictly 15 sampler2D uniforms (<= WebGL 16-unit hardware guarantee on all GPUs).
+    // Legacy mode reuses tALamp as tAoff; switching (uClosed == 1) reuses tA as envA_closed_<target>.
+    uniform sampler2D tA, tB, tAClosed, tALamp, tAFairy, tALampClosed, tAFairyClosed, tBLamp, tBFairy, tCEnv, tCEnvTo, tCLamp, tCFairy, tDa, tDb;
+    uniform float uMixB, uHasB, uLamp, uHasOff, uFairy, uClosed, uHdr, uExposure, uKenc, uMaxY, uLip, uB0, uBs, uHasAtlas, uCFrame, uCSwap;
+    uniform vec4 uCCrop; uniform vec3 uCGrid;
     uniform vec3 uCa, uCb, uScrC; uniform vec2 uScrH; varying vec4 vPa, vPb; varying vec3 vW;
     float lin(float d){ return (2.0 * ${PN.toFixed(2)} * ${PF.toFixed(1)}) / (${(PF + PN).toFixed(2)} - (d * 2.0 - 1.0) * ${(PF - PN).toFixed(2)}); }
     vec3 decHdr(vec3 y){ y = clamp(y, vec3(0.0), vec3(uMaxY)); return uKenc * y / max(vec3(1.0) - y, vec3(1.0 - uMaxY)); }
@@ -154,12 +161,20 @@ const roomMat = new THREE.ShaderMaterial({
       c = agxInv * c;
       return clamp(pow(max(c, vec3(0.0)), vec3(2.2)), 0.0, 1.0);
     }
+    vec2 curtainTileUv(vec2 ua, float fi){
+      float cols = uCGrid.x, rows = uCGrid.y;
+      float cx = mod(fi, cols);
+      float ry = floor(fi / cols);
+      vec2 q = clamp((ua - uCCrop.xy) / (uCCrop.zw - uCCrop.xy), vec2(0.004), vec2(0.996));
+      return vec2((cx + q.x) / cols, 1.0 - (ry + 1.0 - q.y) / rows);
+    }
     vec3 evalA(vec2 uv){
       vec2 c = clamp(uv, 0.001, 0.999);
       if (uHdr > 0.5) {
         vec3 baseA = uClosed < 0.999 ? decHdr(texture2D(tA, c).rgb) : vec3(0.0);
         if (uClosed > 0.001) {
           vec3 baseC = decHdr(texture2D(tAClosed, c).rgb);
+          if (uCSwap > 0.001) baseC = mix(baseC, decHdr(texture2D(tA, c).rgb), uCSwap);
           baseA = uClosed >= 0.999 ? baseC : mix(baseA, baseC, uClosed);
         }
         vec3 tot = baseA;
@@ -179,10 +194,43 @@ const roomMat = new THREE.ShaderMaterial({
           }
           tot += uFairy * fairyA;
         }
+        // True Blender Cycles moving cloth overlay inside CamA crop box (zero GPU second curtain!).
+        if (uHasAtlas > 0.5 && uCFrame >= 0.0) {
+          float cmask = smoothstep(uCCrop.x, uCCrop.x + 0.025, c.x)
+                      * smoothstep(uCCrop.y, uCCrop.y + 0.045, c.y)
+                      * (1.0 - smoothstep(uCCrop.w - 0.025, uCCrop.w, c.y));
+          if (cmask > 0.001) {
+            float maxF = uCGrid.z - 1.0;
+            float cf = clamp(uCFrame, 0.0, maxF);
+            float f0 = floor(cf);
+            float f1 = min(f0 + 1.0, maxF);
+            float ft = smoothstep(0.22, 0.78, cf - f0);
+            vec2 tuv0 = curtainTileUv(c, f0);
+            vec2 tuv1 = curtainTileUv(c, f1);
+            vec3 ct = decHdr(texture2D(tCEnv, tuv0).rgb);
+            if (ft > 0.001) ct = mix(ct, decHdr(texture2D(tCEnv, tuv1).rgb), ft);
+            if (uCSwap > 0.001) {
+              vec3 ct2 = decHdr(texture2D(tCEnvTo, tuv0).rgb);
+              if (ft > 0.001) ct2 = mix(ct2, decHdr(texture2D(tCEnvTo, tuv1).rgb), ft);
+              ct = mix(ct, ct2, uCSwap);
+            }
+            if (uLamp > 0.001) {
+              vec3 cl = decHdr(texture2D(tCLamp, tuv0).rgb);
+              if (ft > 0.001) cl = mix(cl, decHdr(texture2D(tCLamp, tuv1).rgb), ft);
+              ct += uLamp * cl;
+            }
+            if (uFairy > 0.001) {
+              vec3 cfy = decHdr(texture2D(tCFairy, tuv0).rgb);
+              if (ft > 0.001) cfy = mix(cfy, decHdr(texture2D(tCFairy, tuv1).rgb), ft);
+              ct += uFairy * cfy;
+            }
+            tot = mix(tot, ct, cmask);
+          }
+        }
         return applyAgx(tot);
       }
       vec3 ca = texture2D(tA, c).rgb;
-      if (uHasOff > 0.5 && uLamp < 0.999) ca = mix(texture2D(tAoff, c).rgb, ca, uLamp);
+      if (uHasOff > 0.5 && uLamp < 0.999) ca = mix(texture2D(tALamp, c).rgb, ca, uLamp);
       return ca;
     }
     vec3 evalB(vec2 uv){
@@ -480,7 +528,8 @@ const dustMat = new THREE.ShaderMaterial({
   dg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); dg.setAttribute('seed', new THREE.Float32BufferAttribute(seed, 1));
   const dust = new THREE.Points(dg, dustMat); dust.renderOrder = 6; dust.frustumCulled = false; scene.add(dust);
 }
-// fairy lights: physical glass bulb bodies (always visible even when OFF) + soft nonuniform glow halos
+// fairy lights: real unlit physical glass bulbs live inside the Cycles HDR renders (zero floating white WebGL dots).
+// This lightweight point layer adds ONLY the subtle warm tungsten glow & staggered electrical flicker when ON.
 const bulbPosArr = (meta.bulbs || []).map((b) => B(b));
 const bulbCount = bulbPosArr.length;
 const bulbState = new Float32Array(bulbCount).fill(1);
@@ -501,39 +550,58 @@ glowGeo.setAttribute('aLevel', bulbStateAttr);
 const glowMat = new THREE.ShaderMaterial({
   uniforms: { uTime: { value: 0 }, uDpr: { value: DPR }, uParty: { value: 0 } },
   vertexShader: `
-    attribute float seed, aLevel; uniform float uTime, uDpr; varying float vA, vS, vL;
+    attribute float seed, aLevel; uniform float uTime, uDpr, uParty; varying float vA, vS, vL;
     void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vS = seed; vL = aLevel;
-      vA = 0.62 + 0.38 * sin(uTime * (0.7 + fract(seed) * 1.4) + seed * 9.0);
-      gl_PointSize = (24.0 + 6.0 * vL) * uDpr * (1.6 / -mv.z); gl_Position = projectionMatrix * mv; }`,
+      float speed = mix(0.7 + fract(seed) * 1.4, 0.9 + fract(seed) * 0.6, uParty);
+      vA = mix(0.72 + 0.28 * sin(uTime * speed + seed * 9.0), 0.88 + 0.12 * sin(uTime * speed + seed * 9.0), uParty);
+      gl_PointSize = (12.0 + 5.0 * vL + 8.5 * uParty) * uDpr * (1.6 / -mv.z); gl_Position = projectionMatrix * mv; }`,
   fragmentShader: `uniform float uParty, uTime; varying float vA, vS, vL; void main(){
-      float d = length(gl_PointCoord - 0.5) * 2.0;
       float lvl = max(vL, uParty * 0.95);
-      float core = pow(max(0.0, 1.0 - d), 3.6) * 0.72;
-      float halo = pow(max(0.0, 1.0 - d), 1.9) * 0.44;
-      float a = (core + halo) * vA * lvl * (1.0 + uParty * 1.25);
-      vec3 warm = mix(vec3(1.0, 0.38, 0.12), vec3(1.0, 0.74, 0.38), smoothstep(0.08, 0.75, lvl));
-      vec3 c = mix(warm, 0.5 + 0.5 * cos(6.2832 * (vS * 0.37 + uTime * 0.7 + vec3(0.0, 0.33, 0.67))), uParty);
+      if (lvl <= 0.002) discard;
+      float d = length(gl_PointCoord - 0.5) * 2.0;
+      if (d > 1.0) discard;
+      float core = pow(max(0.0, 1.0 - d), 3.8) * (0.36 + 0.72 * uParty);
+      float halo = pow(max(0.0, 1.0 - d), 2.0) * (0.22 + 0.44 * uParty);
+      float a = (core + halo) * vA * lvl * (1.0 + uParty * 1.35);
+      vec3 warm = mix(vec3(1.0, 0.38, 0.10), vec3(1.0, 0.66, 0.28), smoothstep(0.08, 0.85, lvl));
+      vec3 pRaw = 0.5 + 0.5 * cos(6.2832 * (vS * 0.37 + uTime * 0.42 + vec3(0.0, 0.33, 0.67)));
+      vec3 pVivid = pow(max(pRaw, vec3(0.0)), vec3(0.80));
+      vec3 c = mix(warm, pVivid, uParty);
+      // Slight bright filament center inside vivid party bulbs without blowing out posters.
+      c = mix(c, vec3(1.0, 0.96, 0.92), uParty * pow(max(0.0, 1.0 - d), 6.0) * 0.50);
       gl_FragColor = vec4(c * a, a); }`,
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
 });
 const glowPts = new THREE.Points(glowGeo, glowMat); glowPts.renderOrder = 7; glowPts.frustumCulled = false; scene.add(glowPts);
 
-// Physical unlit bulb envelope so turning fairy lights OFF keeps glass bulbs clearly visible on the wire.
-const bulbBodyMat = new THREE.ShaderMaterial({
-  uniforms: { uDpr: { value: DPR }, uAmbient: { value: 0.72 } },
-  vertexShader: `attribute float aLevel; uniform float uDpr; varying float vL;
-    void main(){ vL = aLevel; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = 6.2 * uDpr * (1.6 / -mv.z); gl_Position = projectionMatrix * mv; }`,
-  fragmentShader: `uniform float uAmbient; varying float vL;
-    void main(){ vec2 p = gl_PointCoord - 0.5; float r = length(p) * 2.0; if (r > 1.0) discard;
-      float spec = smoothstep(0.45, 0.0, length(p - vec2(-0.14, -0.16)));
-      vec3 glassOff = vec3(0.16, 0.14, 0.12) * uAmbient + vec3(0.28, 0.27, 0.25) * spec * uAmbient;
-      gl_FragColor = vec4(glassOff, (1.0 - smoothstep(0.65, 1.0, r)) * (1.0 - vL * 0.85) * 0.92); }`,
-  transparent: true, depthWrite: false,
+// Subtle colored wall bounce visible ONLY during party mode (zero draw calls / zero effect in normal or OFF states).
+const partyWallPos = new Float32Array(bulbCount * 3);
+for (let i = 0; i < bulbCount; i++) {
+  partyWallPos[i * 3] = bulbPosBuf[i * 3];
+  partyWallPos[i * 3 + 1] = bulbPosBuf[i * 3 + 1];
+  partyWallPos[i * 3 + 2] = bulbPosBuf[i * 3 + 2] - 0.020;
+}
+const partyWallGeo = new THREE.BufferGeometry();
+partyWallGeo.setAttribute('position', new THREE.BufferAttribute(partyWallPos, 3));
+partyWallGeo.setAttribute('seed', new THREE.BufferAttribute(bulbSeed, 1));
+const partyWallMat = new THREE.ShaderMaterial({
+  uniforms: { uTime: { value: 0 }, uDpr: { value: DPR }, uParty: { value: 0 } },
+  vertexShader: `
+    attribute float seed; uniform float uDpr; varying float vS;
+    void main(){ vS = seed; vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      gl_PointSize = 112.0 * uDpr * (1.6 / -mv.z); gl_Position = projectionMatrix * mv; }`,
+  fragmentShader: `uniform float uParty, uTime; varying float vS; void main(){
+      if (uParty <= 0.002) discard;
+      float d = length(gl_PointCoord - 0.5) * 2.0;
+      if (d > 1.0) discard;
+      float fall = pow(max(0.0, 1.0 - d), 2.8) * 0.24 * uParty;
+      vec3 pRaw = 0.5 + 0.5 * cos(6.2832 * (vS * 0.37 + uTime * 0.42 + vec3(0.0, 0.33, 0.67)));
+      vec3 pVivid = pow(max(pRaw, vec3(0.0)), vec3(0.80));
+      gl_FragColor = vec4(pVivid * fall, fall); }`,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
 });
-const bulbBodyGeo = new THREE.BufferGeometry();
-bulbBodyGeo.setAttribute('position', new THREE.BufferAttribute(bulbPosBuf, 3));
-bulbBodyGeo.setAttribute('aLevel', bulbStateAttr);
-const bulbBodyPts = new THREE.Points(bulbBodyGeo, bulbBodyMat); bulbBodyPts.renderOrder = 6; bulbBodyPts.frustumCulled = false; scene.add(bulbBodyPts);
+const partyWallPts = new THREE.Points(partyWallGeo, partyWallMat);
+partyWallPts.renderOrder = 6; partyWallPts.frustumCulled = false; partyWallPts.visible = false; scene.add(partyWallPts);
 
 // ---------------------------------------------------------------- shared 4-state Time-of-Day + animated cloth curtains
 const TOD_ORDER = ['morning', 'afternoon', 'sunset', 'night'];
@@ -546,102 +614,7 @@ const TOD_META = {
 const normTod = (v) => (v === 'day' ? 'afternoon' : (TOD_META[v] ? v : ''));
 let curTod = initTodName;
 
-function buildCurtainMesh(side) {
-  const nx = 32, nz = 24;
-  const xOuter = side === 'L' ? W.x0 - 0.26 : W.x1 + 0.26;
-  const xOpenInner = side === 'L' ? W.x0 + 0.05 : W.x1 - 0.04;
-  const xClosedInner = (W.x0 + W.x1) / 2 + (side === 'L' ? 0.008 : -0.008);
-  const z0 = W.z0 - 0.25, z1 = W.z1 + 0.18;
-  const pos = new Float32Array((nx + 1) * (nz + 1) * 3);
-  const uv = new Float32Array((nx + 1) * (nz + 1) * 2);
-  const idx = [];
-  for (let j = 0; j <= nz; j++) {
-    const v = j / nz;
-    for (let i = 0; i <= nx; i++) {
-      const u = i / nx;
-      const k = j * (nx + 1) + i;
-      const bx = xOuter + (xOpenInner - xOuter) * u;
-      const bz = z0 + (z1 - z0) * v;
-      const p3 = B([bx, W.y - 0.08, bz]);
-      pos[k * 3] = p3.x; pos[k * 3 + 1] = p3.y; pos[k * 3 + 2] = p3.z;
-      uv[k * 2] = u; uv[k * 2 + 1] = v;
-    }
-  }
-  for (let j = 0; j < nz; j++) {
-    for (let i = 0; i < nx; i++) {
-      const a = j * (nx + 1) + i, b = a + 1, c = a + nx + 1, d = c + 1;
-      idx.push(a, b, d, a, d, c);
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  geo.setIndex(idx);
-  const mat = new THREE.ShaderMaterial({
-    uniforms: {
-      uClose: { value: 0 }, uLag: { value: 0 }, uTime: { value: 0 }, uOpacity: { value: 0 },
-      uLit: { value: new THREE.Color(...TOD_META[curTod].curtainLit) },
-      uBack: { value: new THREE.Color(...TOD_META[curTod].backlit) },
-      uLamp: { value: 1 },
-      uXOuter: { value: xOuter }, uXOpen: { value: xOpenInner }, uXClosed: { value: xClosedInner },
-      // Sit just in front of static open curtains (y_bl=0.72) and drape forward over sill/plant tips (y_bl=0.52).
-      uYRod: { value: -(W.y - 0.145) }, uYDrape: { value: -(W.y - 0.285) },
-      uWinX0: { value: W.x0 }, uWinX1: { value: W.x1 },
-    },
-    vertexShader: `
-      uniform float uClose, uLag, uTime, uXOuter, uXOpen, uXClosed, uYRod, uYDrape;
-      varying vec2 vUv; varying float vFold, vEdge, vWorldX;
-      void main(){
-        vUv = uv;
-        float u = uv.x, v = uv.y;
-        float hang = (1.0 - v);
-        float panelClose = clamp(uClose - uLag * 0.12 * hang * u, 0.0, 1.0);
-        float xInner = mix(uXOpen, uXClosed, panelClose);
-        float bx = mix(uXOuter, xInner, u);
-        float gather = mix(9.0, 11.5, panelClose);
-        float amp = mix(0.024, 0.022, panelClose) * (0.62 + 0.38 * v);
-        float phase = u * 3.14159265 * gather;
-        float fold = sin(phase) + 0.14 * sin(phase * 2.0 + 0.7);
-        float sway = (uLag * 0.024 + sin(uTime * 1.15 + u * 5.0) * 0.003 * panelClose) * hang * u;
-        float forward = (uYDrape - uYRod) * smoothstep(0.32, 0.96, hang) * smoothstep(0.0, 0.28, uClose);
-        vec3 p = position;
-        p.x = bx;
-        p.z = uYRod + forward + amp * fold + sway;
-        p.y += abs(uLag) * 0.010 * hang * u;
-        vFold = fold;
-        vEdge = u;
-        vWorldX = bx;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
-      }`,
-    fragmentShader: `
-      uniform float uOpacity, uWinX0, uWinX1, uLamp;
-      uniform vec3 uLit, uBack;
-      varying vec2 vUv; varying float vFold, vEdge, vWorldX;
-      void main(){
-        float inWinX = smoothstep(uWinX0 - 0.05, uWinX0 + 0.07, vWorldX) * (1.0 - smoothstep(uWinX1 - 0.07, uWinX1 + 0.05, vWorldX));
-        float inWinY = smoothstep(0.14, 0.28, vUv.y) * (1.0 - smoothstep(0.84, 0.94, vUv.y));
-        float trans = inWinX * inWinY;
-        float ridge = 0.5 + 0.5 * vFold;
-        float shade = 0.34 + 0.66 * ridge;
-        float weave = 0.96 + 0.04 * sin(vUv.x * 260.0) * sin(vUv.y * 200.0);
-        // Calibrated to match Blender Cycles closed-curtain warmth & luminance (linear under OutputPass).
-        vec3 ambient = uLit * (0.28 + 0.16 * uLamp) * shade;
-        vec3 backlit = uBack * trans * (0.36 + 0.40 * (1.0 - ridge)) * (0.76 + 0.24 * vUv.y);
-        float seam = 1.0 - 0.18 * smoothstep(0.92, 1.0, vEdge);
-        vec3 col = (ambient + backlit) * weave * seam;
-        float edgeFade = smoothstep(0.0, 0.14, vEdge);
-        gl_FragColor = vec4(col, uOpacity * edgeFade);
-      }`,
-    transparent: true, depthWrite: true, side: THREE.DoubleSide,
-  });
-  const m = new THREE.Mesh(geo, mat);
-  m.renderOrder = 4; m.visible = false; m.frustumCulled = false;
-  scene.add(m);
-  return m;
-}
-const curtainMeshL = buildCurtainMesh('L');
-const curtainMeshR = buildCurtainMesh('R');
-const curtainMeshes = [curtainMeshL, curtainMeshR];
+// Invisible ray-hit boxes covering the window & curtain panels so clicks trigger the Blender-rendered cloth animation.
 const curtainRayBox = new THREE.Box3(
   new THREE.Vector3(W.x0 - 0.04, W.z0 - 0.25, -(W.y + 0.06)),
   new THREE.Vector3(W.x1 + 0.28, W.z1 + 0.22, -(W.y - 0.24)),
@@ -917,8 +890,14 @@ function beep(freq = 880, dur = 0.12, type = 'square') {
     o.connect(gn).connect(c.destination); o.start(); o.stop(c.currentTime + dur + 0.02);
   } catch (_) {}
 }
-let partyT = 0;
-function party(msg) { glowMat.uniforms.uParty.value = 1; clearTimeout(partyT); partyT = setTimeout(() => { glowMat.uniforms.uParty.value = 0; }, 8000); if (msg) toast(msg); }
+let partyT = 0, partyTarget = 0, partyCur = 0;
+function party(msg, durMs = 8000) {
+  partyTarget = 1;
+  clearTimeout(partyT);
+  if (durMs > 0) partyT = setTimeout(() => { partyTarget = 0; kick(); }, durMs);
+  if (msg) toast(msg);
+  kick();
+}
 
 // ---------------------------------------------------------------- interactive fairy lights (nonuniform flicker, preserved glass bulbs)
 let fairyOn = true, fairyTarget = 1, fairyStartT = -10, fairyAnim = 'idle', fairyLevel = 1;
@@ -983,7 +962,7 @@ function updateFairy(nowSec, dt) {
 }
 
 // ---------------------------------------------------------------- HDR linear light-group loader (lazy per-TOD + LRU cache)
-let hdrActive = false, hdrManifest = null, hdrSharedReady = false;
+let hdrActive = false, hdrManifest = null, hdrSharedReady = false, hdrAtlasMeta = null, hdrAtlasSharedReady = false;
 const hdrPassCache = new Map();
 const todLru = [];
 const MAX_CACHED_TODS = 3;
@@ -999,7 +978,7 @@ function touchTodLru(name) {
     const idx = todLru.findIndex((t) => t !== curTod && t !== queuedTod);
     if (idx < 0) break;
     const [evict] = todLru.splice(idx, 1);
-    for (const prefix of ['envA_open_', 'envA_closed_', 'envB_open_']) {
+    for (const prefix of ['envA_open_', 'envA_closed_', 'envB_open_', 'curtain_atlas_']) {
       const k = prefix + evict;
       const t = hdrPassCache.get(k);
       if (t) { t.dispose(); hdrPassCache.delete(k); }
@@ -1010,12 +989,23 @@ function ensureHdrTod(name, includeB = true) {
   if (!hdrManifest) return Promise.resolve(false);
   const jobs = [loadHdrPass(`envA_open_${name}`), loadHdrPass(`envA_closed_${name}`)];
   if (includeB) jobs.push(loadHdrPass(`envB_open_${name}`));
+  if (hdrAtlasMeta) jobs.push(loadHdrPass(`curtain_atlas_${name}`).catch(() => null));
   return Promise.all(jobs).then(([aO, aC, bO]) => { touchTodLru(name); return { aO, aC, bO }; });
+}
+function hasAtlasFor(name) {
+  return !!(hdrAtlasMeta && hdrAtlasSharedReady && hdrPassCache.has(`curtain_atlas_${name}`));
 }
 function bindHdrTod(name) {
   const aO = hdrPassCache.get(`envA_open_${name}`), aC = hdrPassCache.get(`envA_closed_${name}`), bO = hdrPassCache.get(`envB_open_${name}`);
   if (!aO || !aC || !hdrPassCache.has('deltaA_lamp')) return false;
   roomMat.uniforms.tA.value = aO; roomMat.uniforms.tAClosed.value = aC;
+  const cat = hdrPassCache.get(`curtain_atlas_${name}`);
+  if (cat && hdrAtlasSharedReady) {
+    roomMat.uniforms.tCEnv.value = cat;
+    roomMat.uniforms.uHasAtlas.value = 1;
+  } else {
+    roomMat.uniforms.uHasAtlas.value = 0;
+  }
   if (bO && hdrSharedReady) { roomMat.uniforms.tB.value = bO; roomMat.uniforms.uHasB.value = 1; }
   roomMat.uniforms.uHdr.value = 1; hdrActive = true; touchTodLru(name);
   return true;
@@ -1024,6 +1014,23 @@ function preloadNextTod() {
   if (!hdrActive) return;
   const nxt = TOD_ORDER[(TOD_ORDER.indexOf(curTod) + 1) % TOD_ORDER.length];
   ensureHdrTod(nxt, true).catch(() => {});
+}
+function ensureCurtainShared() {
+  if (!hdrAtlasMeta || hdrAtlasSharedReady) return Promise.resolve(hdrAtlasSharedReady);
+  return Promise.all([
+    loadHdrPass('curtain_atlas_lamp'),
+    loadHdrPass('curtain_atlas_fairy'),
+    loadHdrPass(`curtain_atlas_${curTod}`),
+  ]).then(([cl, cf, ce]) => {
+    roomMat.uniforms.tCLamp.value = cl; roomMat.uniforms.tCFairy.value = cf;
+    roomMat.uniforms.uCCrop.value.set(...hdrAtlasMeta.crop);
+    roomMat.uniforms.uCGrid.value.set(hdrAtlasMeta.cols, hdrAtlasMeta.rows, hdrAtlasMeta.frames);
+    hdrAtlasSharedReady = true;
+    const cNow = hdrPassCache.get(`curtain_atlas_${curTod}`) || ce;
+    if (cNow) { roomMat.uniforms.tCEnv.value = cNow; roomMat.uniforms.uHasAtlas.value = 1; }
+    kick();
+    return true;
+  }).catch(() => false);
 }
 function startLegacyFallbacks() {
   loadTex('/room/projB.jpg').then((t) => { if (!hdrActive) { roomMat.uniforms.tB.value = t; roomMat.uniforms.uHasB.value = 1; kick(); } }).catch(() => {});
@@ -1034,6 +1041,7 @@ function initHdrPipeline() {
   if (!bootHdrData) { startLegacyFallbacks(); return; }
   const { manifest, aO, aC, la, fa, lac, fac } = bootHdrData;
   hdrManifest = manifest;
+  hdrAtlasMeta = manifest.curtain && manifest.curtain.atlases ? manifest.curtain : null;
   hdrPassCache.set(`envA_open_${curTod}`, aO);
   hdrPassCache.set(`envA_closed_${curTod}`, aC);
   hdrPassCache.set('deltaA_lamp', la);
@@ -1056,12 +1064,13 @@ function initHdrPipeline() {
       if (bCur) { roomMat.uniforms.tB.value = bCur; roomMat.uniforms.uHasB.value = 1; }
       else ensureHdrTod(curTod, true).then(() => { if (hdrActive) { bindHdrTod(curTod); kick(); } }).catch(() => {});
       kick();
-      setTimeout(preloadNextTod, 2500);
+      if (hdrAtlasMeta) setTimeout(() => { ensureCurtainShared().then(() => setTimeout(preloadNextTod, 1600)); }, 500);
+      else setTimeout(preloadNextTod, 2500);
     }).catch(() => {});
 }
 
-// ---------------------------------------------------------------- curtain & Time-of-Day cycle state machine
-let curtainState = 'idle', curtainT0 = 0, curtainClose = 0, curtainLag = 0, curtainSettleT0 = -1, queuedTod = null, curtainPinnedClosed = false;
+// ---------------------------------------------------------------- curtain & Time-of-Day cycle state machine (true Cycles cloth atlas)
+let curtainState = 'idle', curtainT0 = 0, curtainClose = 0, curtainSwap = 0, curtainFrame = -1, queuedTod = null, curtainPinnedClosed = false;
 function applyTodVisuals(name, { syncDesktop = true, remember = true } = {}) {
   const norm = normTod(name);
   if (!norm) return;
@@ -1069,12 +1078,7 @@ function applyTodVisuals(name, { syncDesktop = true, remember = true } = {}) {
   const m = TOD_META[norm];
   beamMat.uniforms.uColor.value.setRGB(...m.sunCol);
   dustMat.uniforms.uColor.value.setRGB(...m.dustCol);
-  bulbBodyMat.uniforms.uAmbient.value = m.amb;
   roomMat.uniforms.uExposure.value = hdrManifest ? (hdrManifest.exposure ?? 0.5) : m.exposure;
-  for (const cm of curtainMeshes) {
-    cm.material.uniforms.uLit.value.setRGB(...m.curtainLit);
-    cm.material.uniforms.uBack.value.setRGB(...m.backlit);
-  }
   if (hdrActive) {
     if (!bindHdrTod(norm)) ensureHdrTod(norm, true).then(() => { if (curTod === norm) { bindHdrTod(norm); kick(); } }).catch(() => {});
   }
@@ -1086,12 +1090,11 @@ applyTodVisuals(curTod, { syncDesktop: false, remember: false });
 function setTodWithCurtain(targetTod) {
   const norm = normTod(targetTod);
   if (!norm) return;
-  if (hdrActive) ensureHdrTod(norm, true).catch(() => {});
-  if (curtainState === 'idle' || curtainState === 'settling') {
+  if (hdrActive) { ensureCurtainShared().catch(() => {}); ensureHdrTod(norm, true).catch(() => {}); }
+  if (curtainState === 'idle') {
     if (norm === curTod) return;
     curtainPinnedClosed = false;
     queuedTod = norm; curtainState = 'closing'; curtainT0 = performance.now();
-    for (const cm of curtainMeshes) cm.visible = true;
     click(); kick();
   } else {
     queuedTod = norm;
@@ -1103,62 +1106,93 @@ function cycleTod() {
 }
 function updateCurtain(nowMs) {
   const m = TOD_META[curTod], baseBeam = m.beam;
+  const maxFi = hdrAtlasMeta ? (hdrAtlasMeta.frames - 1) : 19;
   if (curtainState === 'idle') {
     const pinned = curtainPinnedClosed ? 1 : 0;
-    curtainClose = pinned; curtainLag = 0;
-    for (const cm of curtainMeshes) { cm.visible = false; cm.material.uniforms.uClose.value = pinned; cm.material.uniforms.uLag.value = 0; cm.material.uniforms.uOpacity.value = 0; }
+    curtainClose = pinned; curtainSwap = 0;
+    curtainFrame = pinned && hasAtlasFor(curTod) ? maxFi : -1;
+    roomMat.uniforms.uCFrame.value = curtainFrame;
+    roomMat.uniforms.uCSwap.value = 0;
     beamMat.uniforms.uStrength.value = pinned ? 0 : Number(params.get('beam') || baseBeam);
-    dustMat.uniforms.uOpacity.value = pinned ? 0.15 : 1; roomMat.uniforms.uClosed.value = pinned;
+    dustMat.uniforms.uOpacity.value = pinned ? 0.15 : 1;
+    roomMat.uniforms.uClosed.value = pinned;
     return;
   }
   const el = (nowMs - curtainT0) / 1000;
-  const closeDur = REDUCED ? 0.30 : 1.05, holdDur = REDUCED ? 0.14 : 0.28, openDur = REDUCED ? 0.30 : 1.05, settleDur = REDUCED ? 0 : 0.55;
+  const closeDur = REDUCED ? 0.40 : 1.65, swapDur = REDUCED ? 0.20 : 0.42, openDur = REDUCED ? 0.40 : 1.65, settleDur = REDUCED ? 0 : 0.40;
   if (curtainState === 'closing') {
-    const k = Math.min(1, el / closeDur), e = k * k * (3 - 2 * k);
-    curtainClose = e; curtainLag = REDUCED ? 0 : Math.sin(k * Math.PI) * 0.92;
-    const op = Math.min(1, e * 4.5) * (hdrActive ? (1 - THREE.MathUtils.smoothstep(e, 0.78, 1.0)) : 1);
-    // Keep Cycles envA_closed hidden until the sliding GPU curtain covers the window (zero ghostly double curtain).
-    const closedMix = hdrActive ? THREE.MathUtils.smoothstep(e, 0.68, 1.0) : e;
-    for (const cm of curtainMeshes) { cm.visible = op > 0.005; cm.material.uniforms.uClose.value = e; cm.material.uniforms.uLag.value = curtainLag; cm.material.uniforms.uOpacity.value = op; }
-    beamMat.uniforms.uStrength.value = baseBeam * (1 - e); dustMat.uniforms.uOpacity.value = 1 - e * 0.85; roomMat.uniforms.uClosed.value = closedMix;
+    const k = Math.min(1, el / closeDur);
+    // Continuous Blender Cycles cloth travel with baked leading-edge lead & lower-hem inertia.
+    const e = k * k * (3 - 2 * k);
+    curtainClose = e; curtainSwap = 0;
+    curtainFrame = hasAtlasFor(curTod) ? k * maxFi : -1;
+    roomMat.uniforms.uCFrame.value = curtainFrame;
+    roomMat.uniforms.uCSwap.value = 0;
+    const lightClosed = 1 - Math.pow(Math.max(0, 1 - e), 1.35);
+    roomMat.uniforms.uClosed.value = lightClosed;
+    beamMat.uniforms.uStrength.value = baseBeam * (1 - lightClosed);
+    dustMat.uniforms.uOpacity.value = 1 - lightClosed * 0.85;
     if (k >= 1) { curtainState = 'switching'; curtainT0 = nowMs; }
   } else if (curtainState === 'switching') {
     const target = queuedTod || TOD_ORDER[(TOD_ORDER.indexOf(curTod) + 1) % TOD_ORDER.length];
-    const ready = !hdrActive || (hdrPassCache.has(`envA_open_${target}`) && hdrPassCache.has(`envA_closed_${target}`));
-    curtainClose = 1; curtainLag = REDUCED ? 0 : Math.exp(-el * 5.2) * Math.sin(el * 11.0) * 0.18;
-    const op = hdrActive ? 0 : 1;
-    for (const cm of curtainMeshes) { cm.visible = op > 0.005; cm.material.uniforms.uClose.value = 1; cm.material.uniforms.uLag.value = curtainLag; cm.material.uniforms.uOpacity.value = op; }
-    beamMat.uniforms.uStrength.value = 0; dustMat.uniforms.uOpacity.value = 0.15; roomMat.uniforms.uClosed.value = 1;
-    if (el >= holdDur && (ready || el >= 3.5)) {
-      queuedTod = null; applyTodVisuals(target); toast(`${TOD_META[target].label}`);
+    const ready = !hdrActive || (hdrPassCache.has(`envA_open_${target}`) && hdrPassCache.has(`envA_closed_${target}`) && (!hdrAtlasMeta || hasAtlasFor(target)));
+    curtainClose = 1;
+    const settleC = REDUCED ? 0 : Math.abs(Math.exp(-el * 7.5) * Math.sin(el * 15.0)) * 0.55;
+    curtainFrame = hasAtlasFor(curTod) ? (maxFi - settleC) : -1;
+    roomMat.uniforms.uCFrame.value = curtainFrame;
+    roomMat.uniforms.uClosed.value = 1;
+    beamMat.uniforms.uStrength.value = 0; dustMat.uniforms.uOpacity.value = 0.15;
+    if (ready) {
+      if (hdrActive) {
+        roomMat.uniforms.tA.value = hdrPassCache.get(`envA_closed_${target}`);
+        if (hasAtlasFor(target)) roomMat.uniforms.tCEnvTo.value = hdrPassCache.get(`curtain_atlas_${target}`);
+      }
+      const sk = Math.min(1, el / swapDur);
+      curtainSwap = sk * sk * (3 - 2 * sk);
+      roomMat.uniforms.uCSwap.value = curtainSwap;
+      if (sk >= 1) {
+        queuedTod = null; curtainSwap = 0; roomMat.uniforms.uCSwap.value = 0;
+        applyTodVisuals(target); toast(`${TOD_META[target].label}`);
+        curtainState = 'opening'; curtainT0 = nowMs;
+        setTimeout(preloadNextTod, 1600);
+      }
+    } else if (el >= 3.5) {
+      queuedTod = null; curtainSwap = 0; roomMat.uniforms.uCSwap.value = 0;
+      applyTodVisuals(target); toast(`${TOD_META[target].label}`);
       curtainState = 'opening'; curtainT0 = nowMs;
-      setTimeout(preloadNextTod, 1600);
     }
   } else if (curtainState === 'opening') {
-    const k = Math.min(1, el / openDur), e = k * k * (3 - 2 * k);
-    curtainClose = 1 - e; curtainLag = REDUCED ? 0 : -Math.sin(k * Math.PI) * 0.92;
-    const op = (hdrActive ? THREE.MathUtils.smoothstep(e, 0.0, 0.22) : 1) * Math.min(1, (1 - e) * 4.5);
-    const closedMix = hdrActive ? (1 - THREE.MathUtils.smoothstep(e, 0.0, 0.32)) : (1 - e);
-    for (const cm of curtainMeshes) { cm.visible = op > 0.005; cm.material.uniforms.uClose.value = curtainClose; cm.material.uniforms.uLag.value = curtainLag; cm.material.uniforms.uOpacity.value = op; }
-    beamMat.uniforms.uStrength.value = baseBeam * e; dustMat.uniforms.uOpacity.value = 0.15 + 0.85 * e; roomMat.uniforms.uClosed.value = closedMix;
+    const k = Math.min(1, el / openDur);
+    const e = k * k * (3 - 2 * k);
+    curtainClose = 1 - e; curtainSwap = 0;
+    curtainFrame = hasAtlasFor(curTod) ? (1 - k) * maxFi : -1;
+    roomMat.uniforms.uCFrame.value = curtainFrame;
+    roomMat.uniforms.uCSwap.value = 0;
+    const lightClosed = 1 - Math.pow(Math.max(0, e), 1.35);
+    roomMat.uniforms.uClosed.value = lightClosed;
+    beamMat.uniforms.uStrength.value = baseBeam * (1 - lightClosed);
+    dustMat.uniforms.uOpacity.value = 0.15 + 0.85 * (1 - lightClosed);
     if (k >= 1) {
       if (queuedTod && queuedTod !== curTod) { curtainState = 'closing'; curtainT0 = nowMs; }
-      else if (settleDur > 0 && !hdrActive) { curtainState = 'settling'; curtainSettleT0 = nowMs; }
-      else { queuedTod = null; curtainState = 'idle'; for (const cm of curtainMeshes) cm.visible = false; }
+      else if (settleDur > 0 && hasAtlasFor(curTod)) { curtainState = 'settling'; curtainT0 = nowMs; }
+      else { queuedTod = null; curtainState = 'idle'; curtainFrame = -1; roomMat.uniforms.uCFrame.value = -1; }
     }
   } else if (curtainState === 'settling') {
-    const sel = (nowMs - curtainSettleT0) / 1000;
-    const damp = Math.exp(-sel * 5.0) * Math.sin(sel * 10.5) * 0.22;
-    curtainClose = 0; curtainLag = damp;
-    for (const cm of curtainMeshes) { cm.visible = false; cm.material.uniforms.uLag.value = damp; }
-    beamMat.uniforms.uStrength.value = baseBeam; dustMat.uniforms.uOpacity.value = 1; roomMat.uniforms.uClosed.value = 0;
-    if (sel >= settleDur) { curtainState = 'idle'; queuedTod = null; }
+    const sk = Math.min(1, el / settleDur);
+    const damp = Math.abs(Math.exp(-el * 7.5) * Math.sin(el * 15.0)) * 0.55;
+    curtainClose = 0; curtainSwap = 0;
+    curtainFrame = hasAtlasFor(curTod) ? damp : -1;
+    roomMat.uniforms.uCFrame.value = curtainFrame;
+    roomMat.uniforms.uCSwap.value = 0;
+    roomMat.uniforms.uClosed.value = 0;
+    beamMat.uniforms.uStrength.value = baseBeam; dustMat.uniforms.uOpacity.value = 1;
+    if (sk >= 1) { queuedTod = null; curtainState = 'idle'; curtainFrame = -1; roomMat.uniforms.uCFrame.value = -1; }
   }
 }
 
 // lamp switch: the same seat render with the lamp off, loaded on first use
 let lampTarget = 1, lampCur = 1, offReq = null;
-function loadOff() { return offReq || (offReq = loadTex('/room/projA_off.jpg').then((t) => { roomMat.uniforms.tAoff.value = t; roomMat.uniforms.uHasOff.value = 1; }).catch(() => { offReq = null; })); }
+function loadOff() { return offReq || (offReq = loadTex('/room/projA_off.jpg').then((t) => { roomMat.uniforms.tALamp.value = t; roomMat.uniforms.uHasOff.value = 1; }).catch(() => { offReq = null; })); }
 function found(k) {
   k = k.replace(/\d+$/, '');
   if (k === 'computer' || k === 'fairy' || k === 'curtain' || eggs.has(k)) return;
@@ -1432,7 +1466,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('resize', () => {
   const d = pickDpr();
-  if (d !== DPR) { DPR = d; renderer.setPixelRatio(d); composer.setPixelRatio(d); dustMat.uniforms.uDpr.value = d; glowMat.uniforms.uDpr.value = d; bulbBodyMat.uniforms.uDpr.value = d; }
+  if (d !== DPR) { DPR = d; renderer.setPixelRatio(d); composer.setPixelRatio(d); dustMat.uniforms.uDpr.value = d; glowMat.uniforms.uDpr.value = d; partyWallMat.uniforms.uDpr.value = d; }
   renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
   bloom.setSize(innerWidth / 2, innerHeight / 2); finish.uniforms.uRes.value.set(innerWidth, innerHeight); fitFov();
   if (zoomed) { const p = parkPose(); camera.up.copy(UP); setFov(p.fov); camera.position.copy(p.pos); camera.lookAt(p.look); camera.updateMatrixWorld(); placeCrt(); crtMat.uniforms.uBlank.value = 0; revealAt = performance.now() - 500; }
@@ -1447,7 +1481,7 @@ const roomQuality = createQualityEngine({
   onChange: (tier) => {
     if (SHOT) return;
     const d = +(Math.max(0.7, pickDpr() * tier.dprScale).toFixed(2));
-    if (d !== DPR) { DPR = d; renderer.setPixelRatio(d); composer.setPixelRatio(d); dustMat.uniforms.uDpr.value = d; glowMat.uniforms.uDpr.value = d; bulbBodyMat.uniforms.uDpr.value = d; }
+    if (d !== DPR) { DPR = d; renderer.setPixelRatio(d); composer.setPixelRatio(d); dustMat.uniforms.uDpr.value = d; glowMat.uniforms.uDpr.value = d; partyWallMat.uniforms.uDpr.value = d; }
     bloom.enabled = tier.bloom;
     kick();
   },
@@ -1463,7 +1497,9 @@ window.__kzRoom = {
   get lampLevel() { return lampCur; },
   get fairyOn() { return fairyOn; },
   get fairyLevel() { return fairyLevel; },
-  get curtain() { return { state: curtainState, close: curtainClose, lag: curtainLag }; },
+  get party() { return partyCur; },
+  setParty(on, ms = 0) { clearTimeout(partyT); partyTarget = on ? 1 : 0; if (on && ms > 0) partyT = setTimeout(() => { partyTarget = 0; kick(); }, ms); kick(); },
+  get curtain() { return { state: curtainState, close: curtainClose, frame: curtainFrame, swap: curtainSwap, atlasReady: hasAtlasFor(curTod) }; },
   get saver() { return { active: saver, mode: saverMode, x: sv.x, y: sv.y, color: SAVER_COLORS[sv.ci] }; },
   setSaver(mode) { saverMode = mode; scrDirty = true; kick(); },
   toggleFairy(force) { toggleFairy(force); },
@@ -1545,12 +1581,18 @@ function frame(now) {
   if (scrDirty) { scrTex.needsUpdate = true; scrDirty = false; }
   const animT = REDUCED ? 0 : t;
   crtMat.uniforms.uTime.value = animT; crtMat.uniforms.uPower.value = power;
-  beamMat.uniforms.uTime.value = animT; dustMat.uniforms.uTime.value = animT; glowMat.uniforms.uTime.value = animT; finish.uniforms.uTime.value = animT;
-  for (const cm of curtainMeshes) { cm.material.uniforms.uTime.value = animT; cm.material.uniforms.uLamp.value = lampCur; }
+  beamMat.uniforms.uTime.value = animT; dustMat.uniforms.uTime.value = animT; glowMat.uniforms.uTime.value = animT; partyWallMat.uniforms.uTime.value = animT; finish.uniforms.uTime.value = animT;
+  partyCur += (partyTarget - partyCur) * Math.min(1, dt * (REDUCED ? 10 : 3.8));
+  if (Math.abs(partyTarget - partyCur) < 0.002) partyCur = partyTarget;
+  glowMat.uniforms.uParty.value = partyCur;
+  partyWallMat.uniforms.uParty.value = partyCur;
+  partyWallPts.visible = partyCur > 0.002;
   if (pendingMove && now - lastPickAt >= 75) { lastPickAt = now; setHover(pick(pendingMove[0], pendingMove[1]), pendingMove[0], pendingMove[1]); pendingMove = null; }
   lampCur += (lampTarget - lampCur) * Math.min(1, dt * 14); if (Math.abs(lampTarget - lampCur) < 0.002) lampCur = lampTarget;
   roomMat.uniforms.uLamp.value = lampCur;
   updateFairy(now / 1000, dt);
+  // Suppress warm-white Cycles fairy emission during party mode so vivid multicolored bulbs + wall bounce shine cleanly.
+  roomMat.uniforms.uFairy.value = fairyLevel * (1 - partyCur * 0.96);
   updateCurtain(now);
   if (zoom) {
     let k = Math.min(ZF || 1, (now - zoom.t0) / zoom.dur), e = ease(k);
