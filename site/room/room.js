@@ -10,6 +10,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createRadio } from './radio.js';
+import { createQualityEngine } from '../lib/quality.js';
 
 const params = new URLSearchParams(location.search);
 const SHOT = params.has('shot');
@@ -524,14 +525,19 @@ for (const [k, b] of Object.entries(meta.hot || {})) {
   hotBoxes.push({ k, box, vol: sz.x * sz.y * sz.z });
 }
 hotBoxes.sort((p, q) => p.vol - q.vol);
-const mouse = new THREE.Vector2(0, 0), ray = new THREE.Raycaster();
+const mouse = new THREE.Vector2(0, 0), _pickNdc = new THREE.Vector2(), _swHit = new THREE.Vector3(), ray = new THREE.Raycaster();
+const switchBox = hotBoxes.find((b) => b.k === 'switch');
 function pick(cx, cy) {
-  ray.setFromCamera(new THREE.Vector2(cx / innerWidth * 2 - 1, -(cy / innerHeight * 2 - 1)), camera);
+  _pickNdc.set(cx / innerWidth * 2 - 1, -(cy / innerHeight * 2 - 1));
+  ray.setFromCamera(_pickNdc, camera);
   const hit = ray.intersectObjects(pickables, false)[0];
   if (!hit) return null;
   if (hit.object === screenMesh) return 'computer';
   const h = hotBoxes.find((b) => b.box.containsPoint(hit.point));
-  return h ? h.k : null;
+  if (h) return h.k;
+  // The light switch sits in room.json right behind the curtain edge; allow discovering it at that exact ray.
+  if (switchBox && ray.intersectBox(switchBox.box, _swHit) && _swHit.distanceTo(camera.position) >= hit.distance - 0.05) return 'switch';
+  return null;
 }
 // hovering something you can click changes the pointer and shows a label; the room itself is left alone (lighting the
 // object up put a bright box around it that no real lamp would cast)
@@ -553,20 +559,30 @@ const eggsEl = document.getElementById('eggs');
 let eggs = new Set();
 try { eggs = new Set(JSON.parse(localStorage.getItem('kz.eggs') || '[]')); } catch (_) {}
 const EGG_KEYS = () => [...new Set(hotBoxes.map((b) => b.k.replace(/\d+$/, '')).filter((k) => k !== 'computer')), 'konami', 'hire', 'screensaver'];
-function showEggs() { const all = EGG_KEYS(), n = all.filter((k) => eggs.has(k)).length; if (n) { eggsEl.textContent = `Secrets found: ${n} / ${all.length}`; eggsEl.classList.add('on'); } return [n, all.length]; }
-function found(k) {
-  k = k.replace(/\d+$/, '');
-  if (k === 'computer' || eggs.has(k)) return;
-  eggs.add(k); try { localStorage.setItem('kz.eggs', JSON.stringify([...eggs])); } catch (_) {}
-  const [n, total] = showEggs();
-  if (n === total) setTimeout(() => toast('Every secret found. You have an eye for detail. So do I.'), 2800);
+function showEggs() {
+  const all = EGG_KEYS(), n = all.filter((k) => eggs.has(k)).length;
+  if (n) {
+    eggsEl.textContent = n === totalEggs(all) ? `★ Secrets found: ${n} / ${all.length}` : `Secrets found: ${n} / ${all.length}`;
+    eggsEl.classList.add('on');
+  }
+  return [n, all.length];
+}
+const totalEggs = (all) => all.length;
+function roomAudioVol() {
+  try {
+    const s = JSON.parse(localStorage.getItem('kz.volume') || 'null');
+    if (s && typeof s.v === 'number') return s.m ? 0 : Math.min(1, Math.max(0, s.v));
+  } catch (_) {}
+  return 0.7;
 }
 function beep(freq = 880, dur = 0.12, type = 'square') {
+  const vol = roomAudioVol();
+  if (vol <= 0) return;
   try {
     const AC = window.AudioContext || window.webkitAudioContext; click.ctx = click.ctx || new AC();
     const c = click.ctx, o = c.createOscillator(), gn = c.createGain();
     o.type = type; o.frequency.setValueAtTime(freq, c.currentTime); o.frequency.exponentialRampToValueAtTime(freq * 1.5, c.currentTime + dur);
-    gn.gain.setValueAtTime(0.04, c.currentTime); gn.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + dur);
+    gn.gain.setValueAtTime(0.04 * vol, c.currentTime); gn.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + dur);
     o.connect(gn).connect(c.destination); o.start(); o.stop(c.currentTime + dur + 0.02);
   } catch (_) {}
 }
@@ -576,38 +592,64 @@ function party(msg) { glowMat.uniforms.uParty.value = 1; clearTimeout(partyT); p
 // lamp switch: the same seat render with the lamp off, loaded on first use
 let lampTarget = 1, lampCur = 1, offReq = null;
 function loadOff() { return offReq || (offReq = loadTex('/room/projA_off.jpg').then((t) => { roomMat.uniforms.tAoff.value = t; roomMat.uniforms.uHasOff.value = 1; }).catch(() => { offReq = null; })); }
+function found(k) {
+  k = k.replace(/\d+$/, '');
+  if (k === 'computer' || eggs.has(k)) return;
+  eggs.add(k); try { localStorage.setItem('kz.eggs', JSON.stringify([...eggs])); } catch (_) {}
+  const [n, total] = showEggs();
+  if (n === total) setTimeout(() => toast('Every secret found. You have an eye for detail. So do I.'), 2800);
+}
 function click() {
+  const vol = roomAudioVol();
+  if (vol <= 0) return;
   try {
     const AC = window.AudioContext || window.webkitAudioContext; click.ctx = click.ctx || new AC();
     const c = click.ctx, o = c.createOscillator(), gn = c.createGain();
-    o.type = 'square'; o.frequency.value = 1900; gn.gain.setValueAtTime(0.05, c.currentTime); gn.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.035);
+    o.type = 'square'; o.frequency.value = 1900; gn.gain.setValueAtTime(0.05 * vol, c.currentTime); gn.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.035);
     o.connect(gn).connect(c.destination); o.start(); o.stop(c.currentTime + 0.04);
   } catch (_) {}
 }
 function toggleLamp() { click(); loadOff().then(() => { if (roomMat.uniforms.uHasOff.value) { lampTarget = lampTarget > 0.5 ? 0 : 1; kick(); } }); }
 
+// ---------------------------------------------------------------- modal focus trap helper
+function trapModalFocus(modal, e) {
+  if (e.key !== 'Tab') return;
+  const focusables = [...modal.querySelectorAll('a[href], button:not(:disabled), [tabindex]:not([tabindex="-1"])')].filter((n) => n.offsetParent !== null);
+  if (!focusables.length) return;
+  const i = focusables.indexOf(document.activeElement);
+  if (e.shiftKey && (i <= 0)) { e.preventDefault(); focusables[focusables.length - 1].focus(); }
+  else if (!e.shiftKey && (i === focusables.length - 1 || i < 0)) { e.preventDefault(); focusables[0].focus(); }
+}
+
 // ---------------------------------------------------------------- lightbox: the work on the wall, up close
 const lb = document.getElementById('lb'), lbImg = document.getElementById('lb-img'), lbT = document.getElementById('lb-t'), lbD = document.getElementById('lb-d');
-let artIdx = -1;
+let artIdx = -1, lbPrevFocus = null;
 function openArt(i) {
+  if (!lb.classList.contains('on')) lbPrevFocus = document.activeElement;
   artIdx = (i + ART.length) % ART.length; const a = ART[artIdx];
   lbImg.src = `/room/art/${a.src}.jpg`; lbImg.alt = a.t; lbT.textContent = a.t; lbD.textContent = a.d;
   lb.classList.add('on'); setHover(null); seen('lightbox');
+  requestAnimationFrame(() => document.getElementById('lb-x').focus({ preventScroll: true }));
 }
-function closeArt() { lb.classList.remove('on'); artIdx = -1; }
+function closeArt() { lb.classList.remove('on'); artIdx = -1; try { lbPrevFocus && lbPrevFocus.focus && lbPrevFocus.focus({ preventScroll: true }); } catch (_) {} lbPrevFocus = null; }
 document.getElementById('lb-prev').addEventListener('click', (e) => { e.stopPropagation(); openArt(artIdx - 1); });
 document.getElementById('lb-next').addEventListener('click', (e) => { e.stopPropagation(); openArt(artIdx + 1); });
 document.getElementById('lb-x').addEventListener('click', (e) => { e.stopPropagation(); closeArt(); });
 document.getElementById('lb-more').addEventListener('click', (e) => { e.stopPropagation(); closeArt(); enter(false, { id: 'projects' }); });
 lb.addEventListener('click', (e) => { e.stopPropagation(); if (e.target === lb) closeArt(); });
+lb.addEventListener('keydown', (e) => trapModalFocus(lb, e));
 
-// ---------------------------------------------------------------- fast lane: résumé, best work and contact without booting anything
+// ---------------------------------------------------------------- fast lane: résumé, prioritized work, skills and contact without booting anything
 const lane = document.getElementById('lane');
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
-let laneBuilt = false;
+const PRIORITY_IDS = ['routeiq', 'dsa-ai-coach', 'atlas', 'healthcare-rag', 'antarctic'];
+const SKILL_CHIPS = ['Python', 'TypeScript', 'React', 'Next.js', 'FastAPI', 'PostgreSQL', 'PostGIS', 'Redis', 'Celery', 'PyTorch', 'RAG', 'FAISS', 'Qdrant', 'OR-Tools', 'Docker'];
+let laneBuilt = false, lanePrevFocus = null;
 async function openLane() {
   usedFast = true; seen('fastlane');
+  if (!lane.classList.contains('on')) lanePrevFocus = document.activeElement;
   lane.classList.add('on'); setHover(null);
+  requestAnimationFrame(() => document.getElementById('lane-x').focus({ preventScroll: true }));
   if (laneBuilt) return; laneBuilt = true;
   const site = await siteP, st = site.settings || {}, body = document.getElementById('lane-body');
   body.textContent = '';
@@ -622,25 +664,33 @@ async function openLane() {
   if (liHref) { const l = el('a', 'go', 'LinkedIn'); l.href = liHref; l.target = '_blank'; l.rel = 'noopener'; row.append(l); }
   const ghHref = safeUrl(st.github);
   if (ghHref) { const gh = el('a', 'go', 'GitHub'); gh.href = ghHref; gh.target = '_blank'; gh.rel = 'noopener'; row.append(gh); }
-  body.append(row, el('h2', null, 'Top work'));
+  const lcHref = safeUrl(st.leetcode);
+  if (lcHref) { const lc = el('a', 'go', 'LeetCode'); lc.href = lcHref; lc.target = '_blank'; lc.rel = 'noopener'; row.append(lc); }
+  const skills = el('div', 'skills');
+  for (const s of SKILL_CHIPS) skills.append(el('span', 'chip', s));
+  body.append(row, el('h2', null, 'Technical skills'), skills, el('h2', null, 'Top engineering projects'));
   const list = el('div', 'cards');
-  for (const p of (site.projects || []).filter((p) => p.visible !== false).slice(0, 3)) {
+  const visible = (site.projects || []).filter((p) => p.visible !== false);
+  const rank = (p) => { const idx = PRIORITY_IDS.indexOf(p.id); return idx < 0 ? 99 : idx; };
+  const top = visible.slice().sort((a, b) => rank(a) - rank(b)).slice(0, 5);
+  for (const p of top) {
     const c = el('button', 'card'); c.type = 'button';
     const cov = safeUrl(p.cover, true);
     if (cov) { const im = el('img', 'pic'); im.src = cov; im.alt = ''; im.loading = 'lazy'; im.referrerPolicy = 'no-referrer'; im.addEventListener('error', () => im.remove(), { once: true }); c.append(im); }
-    c.append(el('span', 'cat', [p.category, p.year].filter(Boolean).join(' · ')), el('strong', null, p.title), el('span', 'desc', p.description || ''), el('span', 'open', 'Open on the computer ›'));
+    c.append(el('span', 'cat', [p.category, p.year].filter(Boolean).join(' · ')), el('strong', null, p.title), el('span', 'desc', p.description || ''), el('span', 'open', 'Open dossier ›'));
     c.addEventListener('click', (e) => { e.stopPropagation(); closeLane(); enter(true, { id: 'project:' + p.id }); });
     list.append(c);
   }
   body.append(list);
-  const all = el('button', 'go wide', 'See everything on the computer ›'); all.type = 'button';
+  const all = el('button', 'go wide', 'See all 9 projects & interactive desktop ›'); all.type = 'button';
   all.addEventListener('click', (e) => { e.stopPropagation(); closeLane(); enter(true); });
   body.append(all);
 }
-function closeLane() { lane.classList.remove('on'); }
+function closeLane() { lane.classList.remove('on'); try { lanePrevFocus && lanePrevFocus.focus && lanePrevFocus.focus({ preventScroll: true }); } catch (_) {} lanePrevFocus = null; }
 document.getElementById('fast').addEventListener('click', (e) => { e.stopPropagation(); if (zoomed) leave(); openLane(); });
 document.getElementById('lane-x').addEventListener('click', (e) => { e.stopPropagation(); closeLane(); });
 lane.addEventListener('click', (e) => { e.stopPropagation(); if (e.target === lane) closeLane(); });
+lane.addEventListener('keydown', (e) => trapModalFocus(lane, e));
 
 // ---------------------------------------------------------------- the computer: push in, park on the glass, live site takes over
 let zoom = null, zoomed = false, iframe = null, siteReady = false, queued = null, revealAt = 0;
@@ -707,10 +757,23 @@ addEventListener('message', (e) => {
     if (e.data.id === 'music' || e.data.id === 'media') radio.stop();      // the computer is about to play something itself
   }
 });
+function tellParentRoom(msg) {
+  if (iframe && iframe.contentWindow) { try { iframe.contentWindow.postMessage(msg, location.origin); } catch (_) {} }
+}
 function enter(fast, target) {
-  if (zoom) return;
   target = target || (linkTarget && !usedLinkTarget ? linkTarget : null);
   if (target === linkTarget) usedLinkTarget = true;
+  if (zoom) {
+    // Allow smoothly reversing an outbound zoom back toward the monitor.
+    if (zoom.dir === 'out') {
+      if (zoom.film) { try { zoom.film.v.pause(); } catch (_) {} }
+      const p = parkPose();
+      zoom = { t0: performance.now(), dur: REDUCED ? 1 : 900, from: camera.position.clone(), fromLook: look.clone(), to: p.pos, toLook: p.look, upFrom: camera.up.clone(), upTo: UP, fovFrom: camera.fov, fovTo: p.fov, dir: 'in', film: null };
+      showFilm(null); kick();
+    }
+    if (target) ensureIframe(target);
+    return;
+  }
   if (zoomed) { ensureIframe(target); return; }
   closeLane(); closeArt(); setHover(null);
   if (bootT < 0) { bootT = 0; power = 0.001; }
@@ -720,6 +783,7 @@ function enter(fast, target) {
   const sp = camera.position.clone(), sq = camera.quaternion.clone(), su = camera.up.clone(), sf = camera.fov;
   camera.up.copy(UP); setFov(p.fov); camera.position.copy(p.pos); camera.lookAt(p.look); camera.updateMatrixWorld(); placeCrt();
   camera.up.copy(su); setFov(sf); camera.position.copy(sp); camera.quaternion.copy(sq); camera.updateMatrixWorld();
+  tellParentRoom({ kz: 'room-enter' });
   ensureIframe(target);
   const f = (ZF || REDUCED) ? null : startFilm('in', fast ? 2.4 : 1);
   zoom = { t0: performance.now(), dur: REDUCED ? 1 : (fast ? 800 : 2000), from: f ? camPos0.clone() : camera.position.clone(), fromLook: lookTarget.clone(), to: p.pos, toLook: p.look, upFrom: camUp.clone(), upTo: UP, fovFrom: roomFov(), fovTo: p.fov, dir: 'in', film: f };
@@ -727,8 +791,20 @@ function enter(fast, target) {
   kick();
 }
 function leave() {
-  if (zoom || !zoomed) return;
+  if (zoom) {
+    // Allow smoothly reversing an inbound push-in mid-flight without getting stuck.
+    if (zoom.dir === 'in') {
+      if (zoom.film) { try { zoom.film.v.pause(); } catch (_) {} }
+      showFilm(null); crt.classList.remove('on'); crtMat.uniforms.uBlank.value = 0; radio.duck(1);
+      tellParentRoom({ kz: 'room-leave' });
+      zoom = { t0: performance.now(), dur: REDUCED ? 1 : 900, from: camera.position.clone(), fromLook: look.clone(), to: camPos0.clone(), toLook: lookTarget.clone(), upFrom: camera.up.clone(), upTo: camUp.clone(), fovFrom: camera.fov, fovTo: roomFov(), dir: 'out', film: null };
+      kick();
+    }
+    return;
+  }
+  if (!zoomed) return;
   zoomed = false; document.body.classList.remove('zoomed'); crt.classList.remove('on'); crtMat.uniforms.uBlank.value = 0; radio.duck(1);
+  tellParentRoom({ kz: 'room-leave' });
   const f = (ZF || REDUCED) ? null : startFilm('out', 1.3);
   zoom = { t0: performance.now(), dur: REDUCED ? 1 : 1500, from: camera.position.clone(), fromLook: screenCenter.clone(), to: camPos0.clone(), toLook: lookTarget.clone(), upFrom: UP, upTo: camUp.clone(), fovFrom: camera.fov, fovTo: roomFov(), dir: 'out', film: f };
   kick();
@@ -757,11 +833,15 @@ addEventListener('keydown', (e) => {
   if (!zoomed && !e.metaKey && !e.ctrlKey) {
     keyBuf.push(e.key.length === 1 ? e.key.toLowerCase() : e.key); keyBuf = keyBuf.slice(-10);
     if (KONAMI.every((k, i) => keyBuf[i] === k)) { keyBuf = []; found('konami'); party('Cheat enabled: unlimited coffee.'); }
-    if (e.key.length === 1) { typed = (typed + e.key.toLowerCase()).slice(-4); if (typed === 'hire') { typed = ''; found('hire'); toast('Good instinct.'); setTimeout(() => enter(false, { id: 'contact' }), 900); } }
+    if (e.key.length === 1) {
+      typed = (typed + e.key.toLowerCase()).slice(-5);
+      if (typed.endsWith('hire')) { typed = ''; found('hire'); toast('Good instinct.'); setTimeout(() => enter(false, { id: 'contact' }), 900); }
+      else if (typed === 'party') { typed = ''; found('switch'); party('Party mode. Eight seconds only, this is a workplace.'); }
+    }
   }
 });
 addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { if (lb.classList.contains('on')) closeArt(); else if (lane.classList.contains('on')) closeLane(); else if (zoomed) leave(); }
+  if (e.key === 'Escape') { if (lb.classList.contains('on')) closeArt(); else if (lane.classList.contains('on')) closeLane(); else if (zoomed || (zoom && zoom.dir === 'in')) leave(); }
   else if (lb.classList.contains('on')) { if (e.key === 'ArrowLeft') openArt(artIdx - 1); else if (e.key === 'ArrowRight') openArt(artIdx + 1); }
   else if (!zoomed && !lane.classList.contains('on') && (e.key === 'Enter' || e.key === ' ')) enter(false);
 });
@@ -774,12 +854,37 @@ addEventListener('resize', () => {
   else if (zoom) { zoom.fovTo = zoom.dir === 'in' ? parkPose().fov : roomFov(); }
   kick();
 });
-// the close-up render streams in behind the scenes; the zoom uses it as soon as it is there
-loadTex('/room/projB.jpg').then((t) => { roomMat.uniforms.tB.value = t; roomMat.uniforms.uHasB.value = 1; kick(); }).catch(() => {});
+// the close-up render streams in behind the scenes; precompile film/depthOnly shaders cleanly during idle
+function precompileZoom() {
+  if (precompileZoom.done) return; precompileZoom.done = true;
+  try {
+    const prevVis = film.visible;
+    film.visible = true; renderer.compile(scene, camera); film.visible = prevVis;
+  } catch (_) {}
+}
+loadTex('/room/projB.jpg').then((t) => { roomMat.uniforms.tB.value = t; roomMat.uniforms.uHasB.value = 1; precompileZoom(); kick(); }).catch(() => {});
 setTimeout(loadOff, 4000);
 setTimeout(loadFilm, 1200);
 setTimeout(() => radio.warm(), 6000);      // fetch the station list ahead of the first click on the radio
-window.__kzRoom = { get radio() { return radio.state; }, get dpr() { return DPR; }, get film() { return film.visible; }, get ready() { return Object.fromEntries(Object.entries(films).map(([k, f]) => [k, f.v.readyState])); } };   // for tests
+const roomQuality = createQualityEngine({
+  isBusy: () => !!zoom || zoomed || document.hidden,
+  onChange: (tier) => {
+    if (SHOT) return;
+    const d = +(Math.max(0.7, pickDpr() * tier.dprScale).toFixed(2));
+    if (d !== DPR) { DPR = d; renderer.setPixelRatio(d); composer.setPixelRatio(d); dustMat.uniforms.uDpr.value = d; glowMat.uniforms.uDpr.value = d; }
+    bloom.enabled = tier.bloom;
+    kick();
+  },
+});
+window.__kzRoom = {
+  get radio() { return radio.state; },
+  get dpr() { return DPR; },
+  get film() { return film.visible; },
+  get eggs() { return { found: EGG_KEYS().filter((k) => eggs.has(k)).length, total: EGG_KEYS().length, keys: [...eggs] }; },
+  get quality() { return { mode: roomQuality.mode, tier: roomQuality.tier.id, stats: roomQuality.stats }; },
+  setQualityMode(m) { roomQuality.setMode(m); },
+  get ready() { return Object.fromEntries(Object.entries(films).map(([k, f]) => [k, f.v.readyState])); },
+};   // for tests
 
 // ---------------------------------------------------------------- who came by (no cookies, no IP kept): shown on the admin page
 const sid = (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '') : Math.random().toString(36).slice(2, 10) + Date.now().toString(36));
@@ -801,7 +906,11 @@ function hit(ev) {
   } catch (_) {}
 }
 addEventListener('pagehide', () => hit('end'));
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') hit('end'); });
+let roomRaf = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hit('end'); if (roomRaf) { cancelAnimationFrame(roomRaf); roomRaf = 0; } running = false; }
+  else if (!zoomed || zoom) kick();
+});
 
 // a personal link: the note on the monitor greets them, and the computer opens what they should see first
 let linkTarget = null, usedLinkTarget = false;
@@ -820,12 +929,15 @@ let last = t0, running = false, firstFrame = true, halfTick = false, lipCur = 0;
 const look = new THREE.Vector3(), par = new THREE.Vector3();
 setTimeout(() => { if (bootT < 0) { bootT = 0; power = 0.001; } }, SHOT ? 0 : 900);
 setTimeout(() => { if (!zoom && !zoomed) hint.classList.add('on'); }, 2400);
-function kick() { if (!running) { running = true; last = performance.now(); requestAnimationFrame(frame); } }
+function kick() { if (!running && !document.hidden) { running = true; last = performance.now(); roomRaf = requestAnimationFrame(frame); } }
 function frame(now) {
+  roomRaf = 0;
+  if (document.hidden) { running = false; return; }
   // while the room just sits there (no pointer movement, no camera move) the slow drift, dust and twinkle are drawn at
   // half rate: it looks the same and halves the load
-  if (!SHOT && !firstFrame && !zoom && !zoomed && now - lastInput > 1500 && (halfTick = !halfTick)) { requestAnimationFrame(frame); return; }
+  if (!SHOT && !firstFrame && !zoom && !zoomed && now - lastInput > 1500 && (halfTick = !halfTick)) { roomRaf = requestAnimationFrame(frame); return; }
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (!SHOT && !firstFrame) roomQuality.record(now, dt * 1000);
   const t = (now - t0) / 1000;
   if (bootT >= 0) { bootT += SHOT ? 6 : dt; power = Math.min(1, power + dt * 1.6); if (SHOT) power = 1; }
   const wasSaver = saver; saver = !zoom && !zoomed && now - lastInput > 45000 && !lane.classList.contains('on') && !lb.classList.contains('on');
@@ -886,7 +998,7 @@ function frame(now) {
   composer.render();
   if (firstFrame) { firstFrame = false; poster.classList.add('gone'); document.getElementById('loadbar').classList.add('gone'); window.__ready = true; hit('open'); }
   if (live && now - revealAt > 700) { running = false; return; }
-  requestAnimationFrame(frame);
+  roomRaf = requestAnimationFrame(frame);
 }
 kick();
 writeNotes();

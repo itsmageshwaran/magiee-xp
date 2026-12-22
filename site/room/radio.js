@@ -5,9 +5,20 @@ const AC = window.AudioContext || window.webkitAudioContext;
 // a few milliseconds of silence: played inside the click so Safari lets the same element play real tracks afterwards
 const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
 const HISS = 0.03;
+const readVol = () => {
+  try {
+    const s = JSON.parse(localStorage.getItem('kz.volume') || 'null');
+    if (s && typeof s.v === 'number') return s.m ? 0 : Math.min(1, Math.max(0, s.v));
+  } catch (_) {}
+  return 0.85;
+};
 
 export function createRadio({ say }) {
   let ctx = null, el = null, n = null, tracks = null, loading = null, order = [], at = 0, on = false, fails = 0, level = 1, token = 0, unconfigured = false;
+  const targetGain = () => 0.9 * level * readVol();
+  addEventListener('storage', (ev) => {
+    if (ev.key === 'kz.volume' && ctx && n) n.master.gain.setTargetAtTime(targetGain(), ctx.currentTime, 0.08);
+  });
 
   function build() {
     ctx = new AC();
@@ -39,7 +50,7 @@ export function createRadio({ say }) {
     const band = ctx.createBiquadFilter(); band.type = 'bandpass'; band.frequency.value = 2400; band.Q.value = 0.6;
     const hiss = ctx.createGain(); hiss.gain.value = 0;
     noise.connect(band).connect(hiss).connect(comp); noise.start();
-    const master = ctx.createGain(); master.gain.value = 0.9 * level;
+    const master = ctx.createGain(); master.gain.value = targetGain();
     // everything is folded to one channel and wired to the left output only
     const left = ctx.createChannelMerger(2);
     comp.connect(master); master.connect(left, 0, 0); left.connect(ctx.destination);
@@ -99,7 +110,7 @@ export function createRadio({ say }) {
     on = true; fails = 0;
     if (ctx.state !== 'running') ctx.resume().catch(() => {});
     try { el.src = SILENT; const p = el.play(); if (p && p.catch) p.catch(() => {}); } catch (_) {}
-    n.master.gain.setTargetAtTime(0.9 * level, ctx.currentTime, 0.05);
+    n.master.gain.setTargetAtTime(targetGain(), ctx.currentTime, 0.05);
     tune(0.9);                                    // static straight away, so the click answers at once
     load().then((list) => {
       if (!on) return;
@@ -127,7 +138,7 @@ export function createRadio({ say }) {
     toggle() { if (on) { stop(); return false; } return start(); },
     stop,
     // how loud the radio is from where you are standing (quieter once you lean into the monitor)
-    duck(k) { level = k; if (ctx && n) n.master.gain.setTargetAtTime(0.9 * k, ctx.currentTime, 0.25); },
+    duck(k) { level = k; if (ctx && n) n.master.gain.setTargetAtTime(targetGain(), ctx.currentTime, 0.25); },
     warm() { load().catch(() => {}); },
     get state() { return { on, ctx: ctx ? ctx.state : null, time: el ? el.currentTime : 0, paused: el ? el.paused : true, track: el && el.src && !el.src.startsWith('data:') ? el.src.slice(0, 48) : '', stations: tracks ? tracks.length : 0, fails }; },   // for tests
   };

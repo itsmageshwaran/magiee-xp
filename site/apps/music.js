@@ -720,7 +720,9 @@ export default {
       playAll();
     }
     const onShuffleAsk = () => shufflePlay();
+    const onRoomLeave = () => { if (st.ctrl && st.playing) { try { st.ctrl.pause(); } catch (_) {} } };
     addEventListener('kz-music-shuffle', onShuffleAsk);
+    addEventListener('kz-room-leave', onRoomLeave);
     function playAll() {
       if (!st.tracks.length) return togglePlay();
       const order = st.view.length ? st.view : st.tracks.map((t) => t.idx);
@@ -943,6 +945,7 @@ export default {
       onFocus() { root.classList.remove('is-blurred'); },
       unmount() {
         removeEventListener('kz-music-shuffle', onShuffleAsk);
+        removeEventListener('kz-room-leave', onRoomLeave);
         st.dead = true;
         instance.destroy();
         st.timers.forEach((t) => clearTimeout(t)); st.timers.clear();
