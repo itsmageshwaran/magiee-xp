@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "tier": "high",
+  "encoding": "reinhard_srgb_jpg",
+  "kEnc": 0.55,
+  "maxY": 0.985,
+  "exposure": 0.5,
+  "tods": [
+    "morning",
+    "afternoon",
+    "sunset",
+    "night"
+  ],
+  "totalRenderSec": 662.3,
+  "totalBytes": 3265018,
+  "passes": {
+    "envA_open_morning": {
+      "key": "envA_open_morning",
+      "bytes": 287104,
+      "skipped": true
+    },
+    "envA_open_afternoon": {
+      "key": "envA_open_afternoon",
+      "bytes": 289527,
+      "skipped": true
+    },
+    "envA_open_sunset": {
+      "key": "envA_open_sunset",
+      "bytes": 275140,
+      "skipped": true
+    },
+    "envA_open_night": {
+      "key": "envA_open_night",
+      "bytes": 214224,
+      "skipped": true
+    },
+    "envA_closed_morning": {
+      "key": "envA_closed_morning",
+      "res": 1200,
+      "spp": 96,
+      "s": 134.17,
+      "bytes": 144640,
+      "raw_max": 6.56,
+      "p995": 1.92
+    },
+    "envA_closed_afternoon": {
+      "key": "envA_closed_afternoon",
+      "res": 1200,
+      "spp": 96,
+      "s": 128.25,
+      "bytes": 145562,
+      "raw_max": 6.53,
+      "p995": 1.94
+    },
+    "envA_closed_sunset": {
+      "key": "envA_closed_sunset",
+      "res": 1200,
+      "spp": 96,
+      "s": 136.48,
+      "bytes": 137295,
+      "raw_max": 6.5,
+      "p995": 1.55
+    },
+    "envA_closed_night": {
+      "key": "envA_closed_night",
+      "res": 1200,
+      "spp": 96,
+      "s": 117.94,
+      "bytes": 89243,
+      "raw_max": 6.34,
+      "p995": 0.45
+    },
+    "deltaA_lamp": {
+      "key": "deltaA_lamp",
+      "bytes": 219982,
+      "skipped": true
+    },
+    "deltaA_fairy": {
+      "key": "deltaA_fairy",
+      "bytes": 163248,
+      "skipped": true
+    },
+    "deltaA_lamp_closed": {
+      "key": "deltaA_lamp_closed",
+      "res": 1024,
+      "spp": 64,
+      "s": 63.95,
+      "bytes": 122189,
+      "raw_max": 156.0,
+      "p995": 1.63
+    },
+    "deltaA_fairy_closed": {
+      "key": "deltaA_fairy_closed",
+      "res": 1024,
+      "spp": 64,
+      "s": 71.96,
+      "bytes": 90352,
+      "raw_max": 33.5,
+      "p995": 0.76
+    },
+    "envB_open_morning": {
+      "key": "envB_open_morning",
+      "bytes": 208345,
+      "skipped": true
+    },
+    "envB_open_afternoon": {
+      "key": "envB_open_afternoon",
+      "bytes": 209480,
+      "skipped": true
+    },
+    "envB_open_sunset": {
+      "key": "envB_open_sunset",
+      "bytes": 199640,
+      "skipped": true
+    },
+    "envB_open_night": {
+      "key": "envB_open_night",
+      "bytes": 151047,
+      "skipped": true
+    },
+    "deltaB_lamp": {
+      "key": "deltaB_lamp",
+      "bytes": 182200,
+      "skipped": true
+    },
+    "deltaB_fairy": {
+      "key": "deltaB_fairy",
+      "bytes": 135800,
+      "skipped": true
+    }
+  }
+}
