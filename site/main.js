@@ -822,6 +822,14 @@ function preset(o) {
   };
 }
 const TOD = {
+  morning: preset({
+    sunDir: [0.68, 0.28, -0.68], sun: '#ffe1b2', sunI: 4.1, hemiSky: '#bcd8ff', hemiGround: '#4a5a32', hemiI: 0.42, env: 0.28, exposure: 1.02,
+    fog: '#d7e6f7', sky: { uTop: '#2e6bd0', uMid: '#6ba8ee', uLow: '#d4e6f8', uHor: '#ffe5c4', uGround: '#4b7338' },
+    cloud: ['#fff8ea', '#a4b7d6', '#f7dec2'], cloudSun: [0.68, 0.28, -0.68], haze: 0.08,
+    grass: ['#2f7719', '#56a32a', '#88c13d', '#cdd05d'],
+    stars: 0, disc: [0.85, '#fff3cf', '#ffc475', 10000, 0.10], fx: ['#ffebd0', 4.8],
+  }),
+  afternoon: DAY,
   day: DAY,
   sunset: preset({
     sunDir: [-0.36, 0.15, -0.92], sun: '#ffac6e', sunI: 3.9, hemiSky: '#c49ad2', hemiGround: '#4c3a1c', hemiI: 0.24, env: 0.12, exposure: 1.0,
@@ -838,6 +846,7 @@ const TOD = {
     stars: 1, disc: [0.95, '#eef2ff', '#6f8fd8', 5200, 0.16], fx: ['#bccbff', 3.2],
   }),
 };
+const normalizeTod = (v) => (v === 'day' ? 'afternoon' : (v === 'morning' || v === 'afternoon' || v === 'sunset' || v === 'night' ? v : ''));
 const _v = new THREE.Vector3();
 function applyState(st) {
   sun.color.copy(st.sunColor); sun.intensity = st.sunI;
@@ -875,24 +884,32 @@ function mixState(a, b, t, out) {
   out.fxColor.copy(a.fxColor).lerp(b.fxColor, t); out.fxI = L(a.fxI, b.fxI);
   return out;
 }
-let tod = 'day', todFrom = null, todTo = DAY, todT0 = 0;
+let tod = 'afternoon', todFrom = null, todTo = DAY, todT0 = 0;
 const TOD_MS = 1400;
 const todCur = readState();
 function initialTimeOfDay() {
-  // always start on Day; a visitor's own pick (right-click desktop > Time of Day) is still remembered
-  try { const v = localStorage.getItem('kz.tod'); if (TOD[v]) return v; } catch (_) {}
-  return 'day';
+  // remember the shared room/desktop time-of-day; legacy 'day' maps seamlessly to 'afternoon'
+  try { const v = normalizeTod(localStorage.getItem('kz.tod')); if (v) return v; } catch (_) {}
+  return 'afternoon';
 }
-function setTimeOfDay(name, { instant = false, remember = true } = {}) {
-  if (!TOD[name]) return;
-  tod = name;
-  document.documentElement.dataset.tod = name;
-  (stage.todListeners || []).forEach((f) => f(name));
-  if (remember) { try { localStorage.setItem('kz.tod', name); } catch (_) {} }
-  if (instant || paused || SHOT || REDUCED) { todFrom = null; todTo = TOD[name]; applyState(TOD[name]); mixState(TOD[name], TOD[name], 1, todCur); return; }
+function setTimeOfDay(name, { instant = false, remember = true, notify = true } = {}) {
+  const norm = normalizeTod(name);
+  if (!norm || !TOD[norm]) return;
+  tod = norm;
+  document.documentElement.dataset.tod = norm;
+  (stage.todListeners || []).forEach((f) => f(norm));
+  if (remember) { try { localStorage.setItem('kz.tod', norm); } catch (_) {} }
+  if (notify && window.parent !== window) { try { window.parent.postMessage({ kz: 'tod', tod: norm }, location.origin); } catch (_) {} }
+  if (instant || paused || SHOT || REDUCED) { todFrom = null; todTo = TOD[norm]; applyState(TOD[norm]); mixState(TOD[norm], TOD[norm], 1, todCur); return; }
   todFrom = mixState(todCur, todCur, 1, readState()); // snapshot of where we are now (mid-fade safe)
-  todTo = TOD[name]; todT0 = performance.now();
+  todTo = TOD[norm]; todT0 = performance.now();
 }
+addEventListener('storage', (e) => {
+  if (e.key === 'kz.tod' && e.newValue) {
+    const norm = normalizeTod(e.newValue);
+    if (norm && norm !== tod) setTimeOfDay(norm, { instant: true, remember: false, notify: false });
+  }
+});
 stage.onFrame((now) => {
   stars.position.copy(camera.position); stars.material.uniforms.uTime.value = now / 1000; stars.material.uniforms.uDpr.value = DPR;
   if (disc.visible) { disc.position.copy(camera.position).addScaledVector(disc.userData.dir, 45000); disc.quaternion.copy(camera.quaternion); }
@@ -1038,7 +1055,7 @@ async function start() {
   camera.position.copy(REST_LIVE); camera.rotation.set(0, 0, 0); camera.updateMatrixWorld();
   cursor.visible = false; cursorProxy.visible = false;
   cursor.position.copy(CUR_HERO); cursorProxy.position.copy(CUR_HERO);
-  setTimeOfDay(initialTimeOfDay(), { instant: true, remember: false });
+  setTimeOfDay(initialTimeOfDay(), { instant: true, remember: false, notify: false });
   renderOnce();
   window.__kzReady = true;
   shell.start({

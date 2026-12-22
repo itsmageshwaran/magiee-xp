@@ -85,11 +85,11 @@ export function createShell(stage, wm) {
     const id = alias[x] || x;
     if (x === 'hire' || x === 'hire me' || x === 'hire magiee' || x === 'hire magesh') { openApp('contact'); setTimeout(() => balloon('Excellent choice', 'The form is open. Say hello.'), 500); return true; }
     if (APPS.includes(id) || GAMES.some((g) => g.id === id) || id === 'games' || id === 'welcome') { if (id !== 'browser' && id !== 'media') { openApp(id); return true; } }
-    if (x === 'help' || x === '?') { balloon('Things to try', 'hire · cv · work · games · music · guestbook · coffee · night · sunset · day · time · sudo'); return true; }
+    if (x === 'help' || x === '?') { balloon('Things to try', 'hire · cv · work · games · music · guestbook · coffee · morning · afternoon · sunset · night · time · sudo'); return true; }
     if (x === 'coffee') { balloon('Coffee', "Brewing… out of beans. Type 'hire' and I will buy my own."); return true; }
     if (x === 'hello' || x === 'hi' || x === 'hey') { balloon('Hello!', 'Thanks for looking around. The guestbook is in the Start menu.'); return true; }
     if (x === 'time' || x === 'date') { balloon('Right now', new Date().toLocaleString([], { weekday: 'long', hour: '2-digit', minute: '2-digit' }) + '. A fine time to schedule an interview.'); return true; }
-    if (x === 'day' || x === 'sunset' || x === 'night') { stage.setTimeOfDay(x); return true; }
+    if (x === 'morning' || x === 'afternoon' || x === 'day' || x === 'sunset' || x === 'night') { stage.setTimeOfDay(x === 'day' ? 'afternoon' : x); return true; }
     if (x.startsWith('sudo')) { wm.showError('Access is denied.', 'Nice try. Only Mageshwaran T has admin rights here.'); return true; }
     if (x === 'logoff' || x === 'log off') { logOff(); return true; }
     if (x === 'shutdown' || x === 'exit') { turnOff(); return true; }
@@ -189,7 +189,7 @@ export function createShell(stage, wm) {
       root.innerHTML = `<div class="kz-dialog kz-props">
         <fieldset class="xp-groupbox"><legend>Time of day</legend>
           <div class="tod-row">
-            ${[['day', 'Day'], ['sunset', 'Sunset'], ['night', 'Night']].map(([v, l]) => `<label class="tod-opt"><span class="tod-sw tod-${v}"></span><span class="xp-check"><input type="radio" name="tod" value="${v}" ${cur === v ? 'checked' : ''}>${l}</span></label>`).join('')}
+            ${[['morning', 'Morning'], ['afternoon', 'Afternoon'], ['sunset', 'Sunset'], ['night', 'Night']].map(([v, l]) => `<label class="tod-opt"><span class="tod-sw tod-${v}"></span><span class="xp-check"><input type="radio" name="tod" value="${v}" ${cur === v ? 'checked' : ''}>${l}</span></label>`).join('')}
           </div>
         </fieldset>
         <fieldset class="xp-groupbox"><legend>Effects</legend>
@@ -384,9 +384,10 @@ export function createShell(stage, wm) {
   const syncVol = () => volBtn.classList.toggle('muted', S.isMuted() || S.getVolume() === 0);
   S.onChange(syncVol); syncVol();
   const todBtn = bar.querySelector('[data-t="tod"]');
-  const TOD_ICON = { day: 'sun', sunset: 'sunset', night: 'moon' };
-  const TOD_NAME = { day: 'Day', sunset: 'Sunset', night: 'Night' };
-  function syncTod(name = stage.getTimeOfDay ? stage.getTimeOfDay() : 'day') {
+  const TOD_LIST = ['morning', 'afternoon', 'sunset', 'night'];
+  const TOD_ICON = { morning: 'morning', afternoon: 'sun', day: 'sun', sunset: 'sunset', night: 'moon' };
+  const TOD_NAME = { morning: 'Morning', afternoon: 'Afternoon', day: 'Afternoon', sunset: 'Sunset', night: 'Night' };
+  function syncTod(name = stage.getTimeOfDay ? stage.getTimeOfDay() : 'afternoon') {
     todBtn.replaceChildren(iconCanvas(TOD_ICON[name] || 'sun', 2, { shadow: false }));
     syncChooser();
   }
@@ -394,9 +395,9 @@ export function createShell(stage, wm) {
   todBtn.addEventListener('click', () => popup(todBtn, (el) => {
     el.classList.add('kz-fxpop');
     const cur = stage.getTimeOfDay();
-    el.innerHTML = `<div class="vol-title">Time of day</div>` + ['day', 'sunset', 'night'].map((v) =>
+    el.innerHTML = `<div class="vol-title">Time of day</div>` + TOD_LIST.map((v) =>
       `<label class="xp-check tod-radio"><input type="radio" name="tod-tray" value="${v}" ${cur === v ? 'checked' : ''}><span class="tp-ico"></span>${TOD_NAME[v]}</label>`).join('');
-    el.querySelectorAll('.tod-radio').forEach((l, i) => l.querySelector('.tp-ico').appendChild(iconCanvas(TOD_ICON[['day', 'sunset', 'night'][i]], 1, { shadow: false })));
+    el.querySelectorAll('.tod-radio').forEach((l, i) => l.querySelector('.tp-ico').appendChild(iconCanvas(TOD_ICON[TOD_LIST[i]], 1, { shadow: false })));
     el.querySelectorAll('input').forEach((i) => i.addEventListener('change', () => { S.play('click'); stage.setTimeOfDay(i.value); }));
   }));
   const fxBtn = bar.querySelector('[data-t="fx"]');
@@ -551,6 +552,10 @@ export function createShell(stage, wm) {
       if (desktopOn && desktopCb) desktopCb.showDesktop();
       return;
     }
+    if (d.kz === 'tod' && typeof d.tod === 'string') {
+      stage.setTimeOfDay(d.tod, { instant: !!d.instant, remember: false, notify: false });
+      return;
+    }
     if (d.kz !== 'open' || typeof d.id !== 'string' || !desktopOn) return;
     if (d.id === 'browser' && d.args && typeof d.args.projectId === 'string') { openProjectById(d.args.projectId.slice(0, 80)); return; }
     if (!APPS.includes(d.id) && !['games', 'welcome'].includes(d.id)) return;
@@ -567,7 +572,7 @@ export function createShell(stage, wm) {
       { label: 'Arrange Icons', action: () => stage.arrangeIcons && stage.arrangeIcons() },
       { label: 'Refresh', action: () => stage.refreshDesktop && stage.refreshDesktop() },
       'sep',
-      { label: 'Time of Day', submenu: [['day', 'Day'], ['sunset', 'Sunset'], ['night', 'Night']].map(([v, l]) => ({ label: l, radio: true, checked: tod === v, action: () => stage.setTimeOfDay(v) })) },
+      { label: 'Time of Day', submenu: [['morning', 'Morning'], ['afternoon', 'Afternoon'], ['sunset', 'Sunset'], ['night', 'Night']].map(([v, l]) => ({ label: l, radio: true, checked: tod === v, action: () => stage.setTimeOfDay(v) })) },
       'sep',
       { label: 'Properties', action: () => openApp('display') },
     ], x, y);
@@ -640,7 +645,7 @@ export function createShell(stage, wm) {
     await runLogin();
   }
   function syncChooser() {
-    const cur = stage.getTimeOfDay ? stage.getTimeOfDay() : 'day';
+    const cur = stage.getTimeOfDay ? stage.getTimeOfDay() : 'afternoon';
     document.querySelectorAll('.tod-pick').forEach((b) => { const on = b.dataset.tod === cur; b.setAttribute('aria-checked', String(on)); b.classList.toggle('on', on); b.tabIndex = on ? 0 : -1; });
   }
   document.querySelectorAll('.tod-pick').forEach((b, i, all) => {

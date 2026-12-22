@@ -727,7 +727,21 @@ export function buildFx() {
   return flat(rows, { K: '#1c2c55', b: '#8fd0ff', B: '#ffffff', Y: '#ffd23a', W: '#ffffff' });
 }
 
-// time-of-day picks: sun over the horizon, crescent moon with stars
+// time-of-day picks: morning sunrise, sun over the horizon, crescent moon with stars
+export function buildMorning() {
+  const rows = [
+    '....y.y....',
+    '..y.....y..',
+    '....ooo....',
+    '.y.oYYYo.y.',
+    '..oYYYYYo..',
+    'sssssssssss',
+    'GGGGGGGGGGG',
+    'gGgGgGgGgGg',
+    'ggggggggggg',
+  ];
+  return new Vox().sprite(rows, { y: '#fff1b8', o: '#ffb870', Y: '#ffd966', s: '#b7dafc', G: '#5cb338', g: '#3b8726' }, { z0: 0, z1: 1 });
+}
 export function buildSunset() {
   const rows = [
     '.....o.....',

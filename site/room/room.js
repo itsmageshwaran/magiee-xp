@@ -91,31 +91,53 @@ function projector(c) {
 const PN = 0.1, PF = 14;
 const projA = projector(meta.camA), projB = projector(meta.camB);
 const roomMat = new THREE.ShaderMaterial({
-  uniforms: { tA: { value: texA }, tAoff: { value: texA }, tB: { value: texA }, uVPa: { value: projA.vp }, uVPb: { value: projB.vp }, tDa: { value: null }, tDb: { value: null },
+  uniforms: { tA: { value: texA }, tAoff: { value: texA }, tB: { value: texA }, tAClosed: { value: texA }, tALamp: { value: texA }, tAFairy: { value: texA },
+              tBLamp: { value: texA }, tBFairy: { value: texA },
+              uVPa: { value: projA.vp }, uVPb: { value: projB.vp }, tDa: { value: null }, tDb: { value: null },
               uCa: { value: projA.cam.position.clone() }, uCb: { value: projB.cam.position.clone() },
               uMixB: { value: 0 }, uHasB: { value: 0 }, uLamp: { value: 1 }, uHasOff: { value: 0 },
+              uFairy: { value: 1 }, uClosed: { value: 0 }, uHdr: { value: 0 }, uExposure: { value: 0.5 },
               uLip: { value: 0 }, uScrC: { value: new THREE.Vector3() }, uScrH: { value: new THREE.Vector2(1, 1) },
               uB0: { value: Number(params.get('b0') || 0.004) }, uBs: { value: Number(params.get('bs') || 1.1) } },
   vertexShader: `
     uniform mat4 uVPa, uVPb; varying vec4 vPa, vPb; varying vec3 vW;
     void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vPa = uVPa * w; vPb = uVPb * w; gl_Position = projectionMatrix * viewMatrix * w; }`,
   fragmentShader: `
-    uniform sampler2D tA, tAoff, tB, tDa, tDb; uniform float uMixB, uHasB, uLamp, uHasOff, uLip, uB0, uBs;
+    uniform sampler2D tA, tAoff, tB, tAClosed, tALamp, tAFairy, tBLamp, tBFairy, tDa, tDb;
+    uniform float uMixB, uHasB, uLamp, uHasOff, uFairy, uClosed, uHdr, uExposure, uLip, uB0, uBs;
     uniform vec3 uCa, uCb, uScrC; uniform vec2 uScrH; varying vec4 vPa, vPb; varying vec3 vW;
     float lin(float d){ return (2.0 * ${PN.toFixed(2)} * ${PF.toFixed(1)}) / (${(PF + PN).toFixed(2)} - (d * 2.0 - 1.0) * ${(PF - PN).toFixed(2)}); }
-    // how much depth slack a surface needs: more when the projector sees it at a grazing angle, hardly any when face-on
-    // (a small slack keeps thin things like the lamp arm and the lanyard from being painted onto whatever is behind them)
+    // Blender AgX + AgX - Medium High Contrast look (used only when linear HDR Cycles light-group passes are active)
+    vec3 agxDefaultContrast(vec3 x){
+      vec3 x2 = x * x, x4 = x2 * x2;
+      return + 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
+    }
+    vec3 applyAgx(vec3 c){
+      c = max(c * exp2(uExposure), vec3(0.0));
+      const mat3 agxMat = mat3(
+        0.84247906, 0.04232824, 0.04237565,
+        0.07843360, 0.87846864, 0.07843360,
+        0.07922375, 0.07916613, 0.87914297);
+      const mat3 agxInv = mat3(
+        1.19687900, -0.05289685, -0.05297163,
+       -0.09802088,  1.15190313, -0.09804345,
+       -0.09902974, -0.09896118,  1.15107368);
+      c = clamp((log2(max(agxMat * c, vec3(1e-6))) + 12.47393) / 16.5, 0.0, 1.0);
+      c = agxDefaultContrast(c);
+      c = pow(max(c, vec3(0.0)), vec3(1.25));
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = max(vec3(l) + (c - vec3(l)) * 1.18, vec3(0.0));
+      c = agxInv * c;
+      return clamp(pow(max(c, vec3(0.0)), vec3(2.2)), 0.0, 1.0);
+    }
     float slack(vec3 n, vec3 c, float dist, float per){ float k = max(abs(dot(n, normalize(c - vW))), 0.05); return clamp(uB0 + dist * per * uBs * sqrt(1.0 - k * k) / k, uB0, 0.02); }
     float seen(sampler2D dm, vec2 uv, float fd, float b){
       vec2 c = clamp(uv, 0.003, 0.997); const float T = 1.0 / 2048.0;
-      // farthest of five neighbouring depth samples: steep or curved surfaces stop striping
       float far = max(max(texture2D(dm, c).r, texture2D(dm, c + vec2(T, 0.0)).r), max(texture2D(dm, c - vec2(T, 0.0)).r, max(texture2D(dm, c + vec2(0.0, T)).r, texture2D(dm, c - vec2(0.0, T)).r)));
-      // nearest a little further out: right beside the outline of something in front, the render holds that thing's soft edge, so skip it
       float near = min(min(texture2D(dm, c + vec2(2.0 * T, 0.0)).r, texture2D(dm, c - vec2(2.0 * T, 0.0)).r), min(texture2D(dm, c + vec2(0.0, 2.0 * T)).r, texture2D(dm, c - vec2(0.0, 2.0 * T)).r));
       return step(fd, lin(far) + b) * step(fd, lin(near) + 0.012 + b * 2.0);
     }
     float inside(vec2 uv, float w){ vec2 e = smoothstep(vec2(0.0), vec2(0.02), uv) * smoothstep(vec2(0.0), vec2(0.02), 1.0 - uv); return e.x * e.y * step(0.0, w); }
-    // a spot neither camera could see (it was hidden behind something): borrow the picture from just beside the thing in the way
     vec3 fill(sampler2D tex, sampler2D tex2, float k2, sampler2D dm, vec2 uv, float fd, vec3 fallback){
       vec3 acc = vec3(0.0); float n = 0.0;
       for (int r = 0; r < 6; r++){
@@ -136,10 +158,17 @@ const roomMat = new THREE.ShaderMaterial({
       vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
       float ina = inside(ua, vPa.w), inb = inside(ub, vPb.w) * uHasB;
       float ia = ina * seen(tDa, ua, vPa.w, slack(n, uCa, vPa.w, ${(2 * Math.tan(meta.camA.fov * Math.PI / 360) / 2048).toFixed(6)})), ib = inb * seen(tDb, ub, vPb.w, slack(n, uCb, vPb.w, ${(2 * Math.tan(meta.camB.fov * Math.PI / 360) / 2048).toFixed(6)}));
-      vec2 ca2 = clamp(ua, 0.001, 0.999);
-      vec3 ca = texture2D(tA, ca2).rgb;
-      if (uHasOff > 0.5 && uLamp < 0.999) ca = mix(texture2D(tAoff, ca2).rgb, ca, uLamp);
-      vec3 cb = texture2D(tB, clamp(ub, 0.001, 0.999)).rgb;
+      vec2 ca2 = clamp(ua, 0.001, 0.999), cb2 = clamp(ub, 0.001, 0.999);
+      vec3 ca, cb;
+      if (uHdr > 0.5) {
+        vec3 baseA = mix(texture2D(tA, ca2).rgb, texture2D(tAClosed, ca2).rgb, uClosed);
+        ca = applyAgx(baseA + uLamp * texture2D(tALamp, ca2).rgb + uFairy * texture2D(tAFairy, ca2).rgb);
+        cb = applyAgx(texture2D(tB, cb2).rgb + uLamp * texture2D(tBLamp, cb2).rgb + uFairy * texture2D(tBFairy, cb2).rgb);
+      } else {
+        ca = texture2D(tA, ca2).rgb;
+        if (uHasOff > 0.5 && uLamp < 0.999) ca = mix(texture2D(tAoff, ca2).rgb, ca, uLamp);
+        cb = texture2D(tB, cb2).rgb;
+      }
       vec3 col;
       if (ia + ib < 0.02) {
         if (inb > 0.5 && (uMixB > 0.5 || ina < 0.02)) col = fill(tB, tB, 1.0, tDb, ub, vPb.w, cb);
@@ -149,17 +178,22 @@ const roomMat = new THREE.ShaderMaterial({
         float wb = ib * max(uMixB, 1.0 - ia);
         col = mix(ca, cb, wb);
       }
-      // standing where a render was taken, that render is exactly right as it is: use it untouched (no seams at all from the chair or on the glass)
       col = mix(col, ca, ina * (1.0 - smoothstep(0.04, 0.09, distance(cameraPosition, uCa))));
       col = mix(col, cb, inb * uMixB * (1.0 - smoothstep(0.003, 0.02, distance(cameraPosition, uCb))));
       ${params.get('only') === 'a' ? 'col = ia > 0.5 ? ca : vec3(1.0, 0.0, 1.0);' : params.get('only') === 'b' ? 'col = ib > 0.5 ? cb : vec3(1.0, 0.0, 1.0);' : ''}
       ${params.has('dbg') ? 'if (ia + ib < 0.02) col = vec3(1.0, 0.0, 1.0); else if (ia < 0.5) col *= vec3(0.6, 1.0, 0.6); else if (ib < 0.5) col *= vec3(1.0, 0.7, 0.7);' : ''}
-      // The render was made with the tube lit, so the recessed rim around the glass glows. Once the live site is on the
-      // glass that glow no longer matches what is on screen and reads as light leaking past the bezel: take it down.
+      // Always suppress baked blue XP wallpaper bleed on the recessed inner bezel lip (tightly bounded behind/around the screen cavity so sticky notes stay untouched).
+      vec2 dd = abs(vW.xy - uScrC.xy) - uScrH;
+      float o = max(dd.x, dd.y);
+      float zBand = 1.0 - smoothstep(0.015, 0.055, abs(vW.z - uScrC.z));
+      float outerMax = dd.y > dd.x ? 0.0145 : 0.0108;
+      float innerLip = (1.0 - smoothstep(0.0030, outerMax, o)) * zBand * step(vW.z, uScrC.z + 0.002);
+      float blueBias = smoothstep(0.012, 0.10, col.b - max(col.r, col.g * 0.92));
+      float luma = dot(col, vec3(0.299, 0.587, 0.114));
+      col = mix(col, vec3(luma * 0.12), innerLip * max(0.88, blueBias));
       if (uLip > 0.001) {
-        vec2 dd = abs(vW.xy - uScrC.xy) - uScrH; float o = max(dd.x, dd.y);
-        float k = (1.0 - smoothstep(0.007, 0.019, o)) * (1.0 - smoothstep(0.03, 0.07, abs(vW.z - uScrC.z)));
-        col *= 1.0 - uLip * 0.80 * k;
+        float liveLip = (1.0 - smoothstep(0.007, 0.019, o)) * (1.0 - smoothstep(0.03, 0.07, abs(vW.z - uScrC.z)));
+        col *= 1.0 - uLip * 0.80 * liveLip;
       }
       gl_FragColor = vec4(col, 1.0);
     }`,
@@ -175,26 +209,61 @@ desk.onload = () => { scrDirty = true; kick(); };
 desk.src = '/room/desktop.jpg';
 let power = 0, bootT = -1;
 function roundRect(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
-let saver = false, scrDirty = true, lastBootDraw = -1, deskLoaded = false;
-const sv = { x: 300, y: 200, vx: 150, vy: 110, hue: 28 };
-function drawSaver(dt) {
-  sv.x += sv.vx * dt; sv.y += sv.vy * dt;
-  if (sv.x < 20 || sv.x > 1024 - 380) { sv.vx *= -1; sv.x = Math.max(20, Math.min(1024 - 380, sv.x)); sv.hue = (sv.hue + 67) % 360; }
-  if (sv.y < 90 || sv.y > 768 - 40) { sv.vy *= -1; sv.y = Math.max(90, Math.min(768 - 40, sv.y)); sv.hue = (sv.hue + 67) % 360; }
-  g.textAlign = 'left'; g.fillStyle = `hsl(${sv.hue} 90% 62%)`; g.font = 'bold 84px Tahoma, Verdana, sans-serif'; g.fillText('Magiee', sv.x, sv.y);
-  const mw = g.measureText('Magiee').width;
-  g.font = 'bold 44px Tahoma, Verdana, sans-serif'; g.fillStyle = '#fff'; g.fillText('xp', sv.x + mw + 8, sv.y - 44);
+const SAVER_COLORS = ['#ff9f43', '#4ee4ff', '#6dff8f', '#b59cff', '#ff739e', '#ffe066'];
+const scanPatCanvas = document.createElement('canvas'); scanPatCanvas.width = 2; scanPatCanvas.height = 4;
+{
+  const sx = scanPatCanvas.getContext('2d');
+  sx.fillStyle = 'rgba(0,0,0,0.22)'; sx.fillRect(0, 2, 2, 2);
 }
-function drawScreen(dt = 0.016) {
-  if (saver && bootT > 4) {
-    g.fillStyle = '#000'; g.fillRect(0, 0, 1024, 768);
-    drawSaver(dt);
+const scanPat = g.createPattern(scanPatCanvas, 'repeat');
+let saver = false, saverMode = 'auto', saverShownAt = -1, scrDirty = true, lastBootDraw = -1, deskLoaded = false;
+const sv = { x: 260, y: 310, vx: 138, vy: 94, ci: 0, wM: 320, wTotal: 382 };
+{
+  g.font = 'bold 88px Tahoma, Verdana, sans-serif';
+  sv.wM = Math.ceil(g.measureText('Magiee').width);
+  g.font = 'bold 44px Tahoma, Verdana, sans-serif';
+  sv.wTotal = sv.wM + 8 + Math.ceil(g.measureText('xp').width);
+}
+function drawSaver(dt, t) {
+  const bg = g.createRadialGradient(512, 384, 40, 512, 384, 620);
+  bg.addColorStop(0, '#070b10'); bg.addColorStop(0.7, '#030508'); bg.addColorStop(1, '#010203');
+  g.fillStyle = bg; g.fillRect(0, 0, 1024, 768);
+  const padX = 46, padY = 40, ascent = 74, descent = 22;
+  const minX = padX, maxX = 1024 - padX - sv.wTotal;
+  const minY = padY + ascent, maxY = 768 - padY - descent;
+  if (REDUCED) {
+    sv.x = (1024 - sv.wTotal) / 2;
+    sv.y = 384 + 24;
+  } else {
+    sv.x += sv.vx * dt; sv.y += sv.vy * dt;
+    let bounced = false;
+    if (sv.x <= minX || sv.x >= maxX) { sv.vx *= -1; sv.x = Math.max(minX, Math.min(maxX, sv.x)); bounced = true; }
+    if (sv.y <= minY || sv.y >= maxY) { sv.vy *= -1; sv.y = Math.max(minY, Math.min(maxY, sv.y)); bounced = true; }
+    if (bounced) sv.ci = (sv.ci + 1) % SAVER_COLORS.length;
+  }
+  const col = SAVER_COLORS[sv.ci];
+  g.save();
+  g.globalAlpha = REDUCED ? (0.86 + 0.14 * Math.sin(t * 1.4)) : 1;
+  g.textAlign = 'left';
+  g.shadowColor = col; g.shadowBlur = 24;
+  g.fillStyle = col; g.font = 'bold 88px Tahoma, Verdana, sans-serif';
+  g.fillText('Magiee', sv.x, sv.y);
+  g.shadowColor = 'rgba(255,255,255,0.65)'; g.shadowBlur = 16;
+  g.font = 'bold 44px Tahoma, Verdana, sans-serif'; g.fillStyle = '#f8fbff';
+  g.fillText('xp', sv.x + sv.wM + 8, sv.y - 44);
+  g.restore();
+  if (scanPat) { g.fillStyle = scanPat; g.fillRect(0, 0, 1024, 768); }
+}
+function drawScreen(dt = 0.016, t = 0) {
+  if (saver && bootT >= 0 && !zoom && !zoomed) {
+    drawSaver(dt, t);
     scrDirty = true;
     return;
   }
-  const doneFade = bootT >= 4.0 && desk.complete && desk.naturalWidth && deskLoaded;
-  if (doneFade && !scrDirty && lastBootDraw >= 4.0) return;
-  g.fillStyle = '#000'; g.fillRect(0, 0, 1024, 768);
+  // When exiting screensaver into desktop, allow one clean upload even if bootT >= 4.05.
+  const doneFade = bootT >= 4.05 && desk.complete && desk.naturalWidth && deskLoaded;
+  if (doneFade && !scrDirty && lastBootDraw >= 4.05) return;
+  g.fillStyle = '#020305'; g.fillRect(0, 0, 1024, 768);
   if (bootT < 0) { scrDirty = false; lastBootDraw = bootT; return; }
   if (bootT < 3.4) {
     g.fillStyle = '#fff'; g.font = 'bold 120px Tahoma, Verdana, sans-serif'; g.textAlign = 'center'; g.fillText('Magiee', 488, 400);
@@ -212,30 +281,42 @@ function drawScreen(dt = 0.016) {
   } else if (desk.complete && desk.naturalWidth) {
     g.globalAlpha = Math.min(1, (bootT - 3.4) / 0.6); g.drawImage(desk, 0, 0, 1024, 768); g.globalAlpha = 1;
     deskLoaded = true;
-    scrDirty = bootT < 4.05;
+    scrDirty = true; // Must stay true so frame() uploads the newly painted desktop.jpg to WebGL scrTex!
   }
   lastBootDraw = bootT;
 }
 const crtMat = new THREE.ShaderMaterial({
-  uniforms: { uTex: { value: scrTex }, uTime: { value: 0 }, uPower: { value: 0 }, uBlank: { value: 0 }, uFlipY: { value: params.has('flip') ? 0 : 1 } },
+  uniforms: { uTex: { value: scrTex }, uTime: { value: 0 }, uPower: { value: 0 }, uBlank: { value: 0 }, uFlipY: { value: params.has('flip') ? 0 : 1 }, uReduced: { value: REDUCED ? 1 : 0 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
   fragmentShader: `
-    uniform sampler2D uTex; uniform float uTime, uPower, uFlipY, uBlank; varying vec2 vUv;
+    uniform sampler2D uTex; uniform float uTime, uPower, uFlipY, uBlank, uReduced; varying vec2 vUv;
+    float sdRoundBox(vec2 p, vec2 b, float r){
+      vec2 q = abs(p) - b + r;
+      return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+    }
     void main(){
       vec2 uv = vUv; if (uFlipY > 0.5) uv.y = 1.0 - uv.y;
       vec2 c = uv - 0.5; float r2 = dot(c, c);
-      vec2 d = 0.5 + c * (1.0 + 0.03 * r2);
-      float inside = step(0.0, d.x) * step(d.x, 1.0) * step(0.0, d.y) * step(d.y, 1.0);
-      vec3 col = texture2D(uTex, d).rgb;
-      col *= 0.86 + 0.14 * sin(d.y * 768.0 * 3.14159);
-      col *= 1.0 - 0.55 * r2 * 2.2;
-      col += vec3(0.02, 0.03, 0.035);
+      // Calibrated gentle barrel curvature: mid-edges reach exact [0,1] without inner black bars.
+      const float K = 0.022;
+      vec2 d = 0.5 + c * (1.0 + K * r2) / (1.0 + K * 0.25);
+      // Rounded CRT glass mask aligned with #crt border-radius (3.6% of width/height).
+      float sd = sdRoundBox(c, vec2(0.496, 0.495), 0.036);
+      float mask = smoothstep(0.004, -0.003, sd);
+      float bezelShade = 1.0 - 0.55 * smoothstep(-0.026, 0.002, sd);
+      vec3 col = texture2D(uTex, clamp(d, 0.0, 1.0)).rgb;
+      col *= 0.90 + 0.10 * sin(d.y * 768.0 * 3.14159);
+      col *= 1.0 - 0.42 * r2 * 2.0;
+      col *= bezelShade;
+      // True dark phosphor glass floor in linear space (eliminates washed-out slate-blue rectangle).
+      col += vec3(0.0012, 0.0015, 0.0017);
       float open = smoothstep(0.0, 1.0, uPower);
       float band = 1.0 - smoothstep(open * 0.5, open * 0.5 + 0.004, abs(uv.y - 0.5));
       float flash = (1.0 - smoothstep(0.0, 0.35, uPower)) * smoothstep(0.0, 0.05, uPower);
-      col = mix(vec3(0.012, 0.016, 0.016), col * band + vec3(flash) * band, step(0.001, uPower));
-      col *= 0.97 + 0.03 * sin(uTime * 60.0);
-      gl_FragColor = vec4(col * inside * 1.15 * (1.0 - uBlank), 1.0);
+      col = mix(vec3(0.002, 0.0022, 0.0024), col * band + vec3(flash) * band, step(0.001, uPower));
+      if (uReduced < 0.5) col *= 0.982 + 0.018 * sin(uTime * 60.0);
+      vec3 outCol = mix(vec3(0.0025, 0.0025, 0.0028), col * 1.12, mask);
+      gl_FragColor = vec4(outCol * (1.0 - uBlank), 1.0);
     }`,
 });
 
@@ -269,10 +350,10 @@ const WIN = B([(W.x0 + W.x1) / 2, W.y - 0.04, (W.z0 + W.z1) / 2 + 0.1]);
 const BEAM_LEN = 2.6;
 const beamGroup = new THREE.Group();
 const beamMat = new THREE.ShaderMaterial({
-  uniforms: { uTime: { value: 0 }, uStrength: { value: Number(params.get('beam') || 0.05) } },
+  uniforms: { uTime: { value: 0 }, uStrength: { value: Number(params.get('beam') || 0.05) }, uColor: { value: new THREE.Color(1.0, 0.72, 0.42) } },
   vertexShader: `varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
   fragmentShader: `
-    uniform float uTime, uStrength; varying vec3 vP;
+    uniform float uTime, uStrength; uniform vec3 uColor; varying vec3 vP;
     void main(){
       float along = vP.z / ${BEAM_LEN.toFixed(2)};
       float ex = 1.0 - smoothstep(0.10, 0.27, abs(vP.x));
@@ -281,7 +362,7 @@ const beamMat = new THREE.ShaderMaterial({
       float fall = smoothstep(0.0, 0.08, along) * (1.0 - smoothstep(0.35, 1.0, along));
       float shimmer = 0.85 + 0.15 * sin(vP.x * 9.0 + uTime * 0.6) * sin(vP.y * 7.0 - uTime * 0.4);
       float a = ex * ey * bars * fall * shimmer * uStrength;
-      gl_FragColor = vec4(vec3(1.0, 0.72, 0.42) * a, a);
+      gl_FragColor = vec4(uColor * a, a);
     }`,
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
 });
@@ -292,7 +373,7 @@ const beamMat = new THREE.ShaderMaterial({
 }
 // dust: only motes that sit inside the sunbeam (traced back to the window opening)
 const dustMat = new THREE.ShaderMaterial({
-  uniforms: { uTime: { value: 0 }, uDpr: { value: DPR } },
+  uniforms: { uTime: { value: 0 }, uDpr: { value: DPR }, uOpacity: { value: 1 }, uColor: { value: new THREE.Color(1.0, 0.80, 0.52) } },
   vertexShader: `
     attribute float seed; uniform float uTime, uDpr; varying float vA;
     void main(){
@@ -303,7 +384,7 @@ const dustMat = new THREE.ShaderMaterial({
       gl_PointSize = (1.4 + fract(seed * 3.1) * 2.2) * uDpr * (1.3 / -mv.z);
       gl_Position = projectionMatrix * mv;
     }`,
-  fragmentShader: `varying float vA; void main(){ float d = length(gl_PointCoord - 0.5); float a = smoothstep(0.5, 0.0, d) * vA * 0.5; gl_FragColor = vec4(vec3(1.0, 0.80, 0.52) * a, a); }`,
+  fragmentShader: `uniform float uOpacity; uniform vec3 uColor; varying float vA; void main(){ float d = length(gl_PointCoord - 0.5); float a = smoothstep(0.5, 0.0, d) * vA * 0.5 * uOpacity; gl_FragColor = vec4(uColor * a, a); }`,
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
 });
 {
@@ -320,25 +401,177 @@ const dustMat = new THREE.ShaderMaterial({
   dg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); dg.setAttribute('seed', new THREE.Float32BufferAttribute(seed, 1));
   const dust = new THREE.Points(dg, dustMat); dust.renderOrder = 6; dust.frustumCulled = false; scene.add(dust);
 }
-// fairy lights: soft twinkling glow on each bulb
+// fairy lights: physical glass bulb bodies (always visible even when OFF) + soft nonuniform glow halos
+const bulbPosArr = (meta.bulbs || []).map((b) => B(b));
+const bulbCount = bulbPosArr.length;
+const bulbState = new Float32Array(bulbCount).fill(1);
+const bulbSeed = new Float32Array(bulbCount);
+const bulbDelay = new Float32Array(bulbCount);
+const bulbPosBuf = new Float32Array(bulbCount * 3);
+for (let i = 0; i < bulbCount; i++) {
+  const v = bulbPosArr[i];
+  bulbPosBuf[i * 3] = v.x; bulbPosBuf[i * 3 + 1] = v.y; bulbPosBuf[i * 3 + 2] = v.z + 0.012;
+  bulbSeed[i] = (i * 37.3 + 11.7) % 100;
+  bulbDelay[i] = Math.abs(Math.sin(i * 12.9898 + 4.1414)) * 0.34;
+}
+const bulbStateAttr = new THREE.BufferAttribute(bulbState, 1);
+const glowGeo = new THREE.BufferGeometry();
+glowGeo.setAttribute('position', new THREE.BufferAttribute(bulbPosBuf, 3));
+glowGeo.setAttribute('seed', new THREE.BufferAttribute(bulbSeed, 1));
+glowGeo.setAttribute('aLevel', bulbStateAttr);
 const glowMat = new THREE.ShaderMaterial({
   uniforms: { uTime: { value: 0 }, uDpr: { value: DPR }, uParty: { value: 0 } },
   vertexShader: `
-    attribute float seed; uniform float uTime, uDpr; varying float vA; varying float vS;
-    void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vS = seed;
-      vA = 0.55 + 0.45 * sin(uTime * (0.7 + fract(seed) * 1.6) + seed * 9.0);
-      gl_PointSize = 26.0 * uDpr * (1.6 / -mv.z); gl_Position = projectionMatrix * mv; }`,
-  fragmentShader: `uniform float uParty, uTime; varying float vA; varying float vS; void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; float a = pow(max(0.0, 1.0 - d), 2.2) * vA * 0.55 * (1.0 + uParty * 1.6);
-      vec3 c = mix(vec3(1.0, 0.70, 0.36), 0.5 + 0.5 * cos(6.2832 * (vS * 0.37 + uTime * 0.7 + vec3(0.0, 0.33, 0.67))), uParty); gl_FragColor = vec4(c * a, a); }`,
+    attribute float seed, aLevel; uniform float uTime, uDpr; varying float vA, vS, vL;
+    void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vS = seed; vL = aLevel;
+      vA = 0.62 + 0.38 * sin(uTime * (0.7 + fract(seed) * 1.4) + seed * 9.0);
+      gl_PointSize = (24.0 + 6.0 * vL) * uDpr * (1.6 / -mv.z); gl_Position = projectionMatrix * mv; }`,
+  fragmentShader: `uniform float uParty, uTime; varying float vA, vS, vL; void main(){
+      float d = length(gl_PointCoord - 0.5) * 2.0;
+      float lvl = max(vL, uParty * 0.95);
+      float core = pow(max(0.0, 1.0 - d), 3.6) * 0.72;
+      float halo = pow(max(0.0, 1.0 - d), 1.9) * 0.44;
+      float a = (core + halo) * vA * lvl * (1.0 + uParty * 1.25);
+      vec3 warm = mix(vec3(1.0, 0.38, 0.12), vec3(1.0, 0.74, 0.38), smoothstep(0.08, 0.75, lvl));
+      vec3 c = mix(warm, 0.5 + 0.5 * cos(6.2832 * (vS * 0.37 + uTime * 0.7 + vec3(0.0, 0.33, 0.67))), uParty);
+      gl_FragColor = vec4(c * a, a); }`,
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
 });
-{
-  const pos = [], seed = [];
-  for (const b of meta.bulbs || []) { const v = B(b); pos.push(v.x, v.y, v.z + 0.012); seed.push(Math.random() * 100); }
-  const gg = new THREE.BufferGeometry();
-  gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setAttribute('seed', new THREE.Float32BufferAttribute(seed, 1));
-  const pts = new THREE.Points(gg, glowMat); pts.renderOrder = 7; pts.frustumCulled = false; scene.add(pts);
+const glowPts = new THREE.Points(glowGeo, glowMat); glowPts.renderOrder = 7; glowPts.frustumCulled = false; scene.add(glowPts);
+
+// Physical unlit bulb envelope so turning fairy lights OFF keeps glass bulbs clearly visible on the wire.
+const bulbBodyMat = new THREE.ShaderMaterial({
+  uniforms: { uDpr: { value: DPR }, uAmbient: { value: 0.72 } },
+  vertexShader: `attribute float aLevel; uniform float uDpr; varying float vL;
+    void main(){ vL = aLevel; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = 6.2 * uDpr * (1.6 / -mv.z); gl_Position = projectionMatrix * mv; }`,
+  fragmentShader: `uniform float uAmbient; varying float vL;
+    void main(){ vec2 p = gl_PointCoord - 0.5; float r = length(p) * 2.0; if (r > 1.0) discard;
+      float spec = smoothstep(0.45, 0.0, length(p - vec2(-0.14, -0.16)));
+      vec3 glassOff = vec3(0.16, 0.14, 0.12) * uAmbient + vec3(0.28, 0.27, 0.25) * spec * uAmbient;
+      gl_FragColor = vec4(glassOff, (1.0 - smoothstep(0.65, 1.0, r)) * (1.0 - vL * 0.85) * 0.92); }`,
+  transparent: true, depthWrite: false,
+});
+const bulbBodyGeo = new THREE.BufferGeometry();
+bulbBodyGeo.setAttribute('position', new THREE.BufferAttribute(bulbPosBuf, 3));
+bulbBodyGeo.setAttribute('aLevel', bulbStateAttr);
+const bulbBodyPts = new THREE.Points(bulbBodyGeo, bulbBodyMat); bulbBodyPts.renderOrder = 6; bulbBodyPts.frustumCulled = false; scene.add(bulbBodyPts);
+
+// ---------------------------------------------------------------- shared 4-state Time-of-Day + animated cloth curtains
+const TOD_ORDER = ['morning', 'afternoon', 'sunset', 'night'];
+const TOD_META = {
+  morning:   { label: 'Morning',   sunCol: [1.0, 0.88, 0.70], dustCol: [1.0, 0.92, 0.76], beam: 0.052, curtainLit: [0.92, 0.84, 0.72], backlit: [1.0, 0.88, 0.72], amb: 0.92, exposure: 0.5 },
+  afternoon: { label: 'Afternoon', sunCol: [1.0, 0.95, 0.84], dustCol: [1.0, 0.96, 0.86], beam: 0.060, curtainLit: [0.95, 0.91, 0.84], backlit: [0.92, 0.95, 1.0],  amb: 1.0,  exposure: 0.5 },
+  sunset:    { label: 'Sunset',    sunCol: [1.0, 0.72, 0.42], dustCol: [1.0, 0.80, 0.52], beam: 0.050, curtainLit: [0.85, 0.58, 0.34], backlit: [1.0, 0.66, 0.36], amb: 0.72, exposure: 0.5 },
+  night:     { label: 'Night',     sunCol: [0.58, 0.72, 1.0], dustCol: [0.70, 0.80, 1.0], beam: 0.018, curtainLit: [0.22, 0.28, 0.46], backlit: [0.30, 0.44, 0.82], amb: 0.38, exposure: 0.5 },
+};
+const normTod = (v) => (v === 'day' ? 'afternoon' : (TOD_META[v] ? v : ''));
+let curTod = (() => { try { return normTod(localStorage.getItem('kz.tod')) || 'sunset'; } catch (_) { return 'sunset'; } })();
+const ENV_HDR_ENABLED = false; // flipped to true once approved final Cycles HDR passes exist in site/room/env/
+
+function buildCurtainMesh(side) {
+  const nx = 32, nz = 24;
+  const xOuter = side === 'L' ? W.x0 - 0.26 : W.x1 + 0.26;
+  const xOpenInner = side === 'L' ? W.x0 + 0.05 : W.x1 - 0.04;
+  const xClosedInner = (W.x0 + W.x1) / 2 + (side === 'L' ? 0.008 : -0.008);
+  const z0 = W.z0 - 0.25, z1 = W.z1 + 0.18;
+  const pos = new Float32Array((nx + 1) * (nz + 1) * 3);
+  const uv = new Float32Array((nx + 1) * (nz + 1) * 2);
+  const idx = [];
+  for (let j = 0; j <= nz; j++) {
+    const v = j / nz;
+    for (let i = 0; i <= nx; i++) {
+      const u = i / nx;
+      const k = j * (nx + 1) + i;
+      const bx = xOuter + (xOpenInner - xOuter) * u;
+      const bz = z0 + (z1 - z0) * v;
+      const p3 = B([bx, W.y - 0.08, bz]);
+      pos[k * 3] = p3.x; pos[k * 3 + 1] = p3.y; pos[k * 3 + 2] = p3.z;
+      uv[k * 2] = u; uv[k * 2 + 1] = v;
+    }
+  }
+  for (let j = 0; j < nz; j++) {
+    for (let i = 0; i < nx; i++) {
+      const a = j * (nx + 1) + i, b = a + 1, c = a + nx + 1, d = c + 1;
+      idx.push(a, b, d, a, d, c);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uClose: { value: 0 }, uLag: { value: 0 }, uTime: { value: 0 }, uOpacity: { value: 0 },
+      uLit: { value: new THREE.Color(...TOD_META[curTod].curtainLit) },
+      uBack: { value: new THREE.Color(...TOD_META[curTod].backlit) },
+      uLamp: { value: 1 },
+      uXOuter: { value: xOuter }, uXOpen: { value: xOpenInner }, uXClosed: { value: xClosedInner },
+      // Sit just in front of static open curtains (y_bl=0.72) and drape forward over sill/plant tips (y_bl=0.52).
+      uYRod: { value: -(W.y - 0.145) }, uYDrape: { value: -(W.y - 0.285) },
+      uWinX0: { value: W.x0 }, uWinX1: { value: W.x1 },
+    },
+    vertexShader: `
+      uniform float uClose, uLag, uTime, uXOuter, uXOpen, uXClosed, uYRod, uYDrape;
+      varying vec2 vUv; varying float vFold, vEdge, vWorldX;
+      void main(){
+        vUv = uv;
+        float u = uv.x, v = uv.y;
+        float hang = (1.0 - v);
+        float panelClose = clamp(uClose - uLag * 0.12 * hang * u, 0.0, 1.0);
+        float xInner = mix(uXOpen, uXClosed, panelClose);
+        float bx = mix(uXOuter, xInner, u);
+        float gather = mix(9.0, 11.5, panelClose);
+        float amp = mix(0.024, 0.022, panelClose) * (0.62 + 0.38 * v);
+        float phase = u * 3.14159265 * gather;
+        float fold = sin(phase) + 0.14 * sin(phase * 2.0 + 0.7);
+        float sway = (uLag * 0.024 + sin(uTime * 1.15 + u * 5.0) * 0.003 * panelClose) * hang * u;
+        float forward = (uYDrape - uYRod) * smoothstep(0.32, 0.96, hang) * smoothstep(0.0, 0.28, uClose);
+        vec3 p = position;
+        p.x = bx;
+        p.z = uYRod + forward + amp * fold + sway;
+        p.y += abs(uLag) * 0.010 * hang * u;
+        vFold = fold;
+        vEdge = u;
+        vWorldX = bx;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+      }`,
+    fragmentShader: `
+      uniform float uOpacity, uWinX0, uWinX1, uLamp;
+      uniform vec3 uLit, uBack;
+      varying vec2 vUv; varying float vFold, vEdge, vWorldX;
+      void main(){
+        float inWinX = smoothstep(uWinX0 - 0.05, uWinX0 + 0.07, vWorldX) * (1.0 - smoothstep(uWinX1 - 0.07, uWinX1 + 0.05, vWorldX));
+        float inWinY = smoothstep(0.14, 0.28, vUv.y) * (1.0 - smoothstep(0.84, 0.94, vUv.y));
+        float trans = inWinX * inWinY;
+        float ridge = 0.5 + 0.5 * vFold;
+        float shade = 0.34 + 0.66 * ridge;
+        float weave = 0.96 + 0.04 * sin(vUv.x * 260.0) * sin(vUv.y * 200.0);
+        // Calibrated to match Blender Cycles golden-hour curtain exposure (linear under NoToneMapping).
+        vec3 ambient = uLit * (0.16 + 0.07 * uLamp) * shade;
+        vec3 backlit = uBack * trans * (0.28 + 0.34 * (1.0 - ridge)) * (0.72 + 0.28 * vUv.y);
+        float seam = 1.0 - 0.22 * smoothstep(0.92, 1.0, vEdge);
+        vec3 col = (ambient + backlit) * weave * seam;
+        float edgeFade = smoothstep(0.0, 0.16, vEdge);
+        gl_FragColor = vec4(col, uOpacity * edgeFade);
+      }`,
+    transparent: true, depthWrite: true, side: THREE.DoubleSide,
+  });
+  const m = new THREE.Mesh(geo, mat);
+  m.renderOrder = 4; m.visible = false; m.frustumCulled = false;
+  scene.add(m);
+  return m;
 }
+const curtainMeshL = buildCurtainMesh('L');
+const curtainMeshR = buildCurtainMesh('R');
+const curtainMeshes = [curtainMeshL, curtainMeshR];
+const curtainRayBox = new THREE.Box3(
+  new THREE.Vector3(W.x0 - 0.04, W.z0 - 0.25, -(W.y + 0.06)),
+  new THREE.Vector3(W.x1 + 0.28, W.z1 + 0.22, -(W.y - 0.24)),
+);
+const curtainBoxL = new THREE.Box3(
+  new THREE.Vector3(W.x0 - 0.07, W.z0 - 0.25, -(W.y + 0.06)),
+  new THREE.Vector3(W.x0 + 0.08, W.z1 + 0.22, -(W.y - 0.18)),
+);
 
 // ---------------------------------------------------------------- the push-in as a short pre-rendered film
 // Moving between the two renders by re-projection always leaves thin seams where one thing passes in front of another.
@@ -490,6 +723,8 @@ const ACT = {
   camera: { tip: 'See my projects', run: () => enter(false, { id: 'projects' }) },
   cube: { tip: 'Play a game', run: () => enter(false, { id: 'games' }) },
   lamp: { tip: 'Switch the lamp', run: () => toggleLamp() },
+  fairy: { tip: () => (fairyOn ? 'Turn fairy lights off' : 'Turn fairy lights on'), run: () => toggleFairy() },
+  curtain: { tip: () => { const nxt = TOD_ORDER[(TOD_ORDER.indexOf(curTod) + 1) % TOD_ORDER.length]; return `Close curtain · Switch to ${TOD_META[nxt].label}`; }, run: () => cycleTod() },
 };
 ART.forEach((a, i) => { if (a.hot) ACT[a.hot] = { tip: a.t, run: () => openArt(i) }; });
 // easter eggs: small things around the room that answer back
@@ -525,18 +760,32 @@ for (const [k, b] of Object.entries(meta.hot || {})) {
   hotBoxes.push({ k, box, vol: sz.x * sz.y * sz.z });
 }
 hotBoxes.sort((p, q) => p.vol - q.vol);
-const mouse = new THREE.Vector2(0, 0), _pickNdc = new THREE.Vector2(), _swHit = new THREE.Vector3(), ray = new THREE.Raycaster();
+const mouse = new THREE.Vector2(0, 0), _pickNdc = new THREE.Vector2(), _swHit = new THREE.Vector3(), _curtHit = new THREE.Vector3(), _bulbTmp = new THREE.Vector3(), ray = new THREE.Raycaster();
 const switchBox = hotBoxes.find((b) => b.k === 'switch');
+function pickFairyBulb(maxDist) {
+  let best = Infinity;
+  for (let i = 0; i < bulbCount; i++) {
+    _bulbTmp.set(bulbPosBuf[i * 3], bulbPosBuf[i * 3 + 1], bulbPosBuf[i * 3 + 2]);
+    if (_bulbTmp.distanceTo(camera.position) > maxDist + 0.08) continue;
+    const d = ray.ray.distanceToPoint(_bulbTmp);
+    if (d < best) best = d;
+  }
+  return best < 0.036;
+}
 function pick(cx, cy) {
   _pickNdc.set(cx / innerWidth * 2 - 1, -(cy / innerHeight * 2 - 1));
   ray.setFromCamera(_pickNdc, camera);
   const hit = ray.intersectObjects(pickables, false)[0];
-  if (!hit) return null;
-  if (hit.object === screenMesh) return 'computer';
-  const h = hotBoxes.find((b) => b.box.containsPoint(hit.point));
-  if (h) return h.k;
-  // The light switch sits in room.json right behind the curtain edge; allow discovering it at that exact ray.
-  if (switchBox && ray.intersectBox(switchBox.box, _swHit) && _swHit.distanceTo(camera.position) >= hit.distance - 0.05) return 'switch';
+  const maxD = hit ? hit.distance : Infinity;
+  if (hit && hit.object === screenMesh) return 'computer';
+  if (pickFairyBulb(maxD)) return 'fairy';
+  if (hit) {
+    const h = hotBoxes.find((b) => b.box.containsPoint(hit.point));
+    if (h) return h.k;
+  }
+  // Check curtain & window opening even if ray passed through window glass / empty sky.
+  if (switchBox && ray.ray.intersectBox(switchBox.box, _swHit) && _swHit.distanceTo(camera.position) >= maxD - 0.05) return 'switch';
+  if ((ray.ray.intersectBox(curtainRayBox, _curtHit) || ray.ray.intersectBox(curtainBoxL, _curtHit)) && (!hit || _curtHit.distanceTo(camera.position) <= maxD + 0.14)) return 'curtain';
   return null;
 }
 // hovering something you can click changes the pointer and shows a label; the room itself is left alone (lighting the
@@ -549,7 +798,11 @@ function setHover(k, x, y) {
     document.body.style.cursor = k ? 'pointer' : 'default';
     tip.textContent = k ? tipOf(k) : ''; tip.classList.toggle('on', !!k && !COARSE);
   }
-  if (k) { tip.style.left = Math.min(innerWidth - 12, x + 16) + 'px'; tip.style.top = (y + 18) + 'px'; }
+  if (k) {
+    const w = tip.offsetWidth || 160;
+    tip.style.left = Math.max(12, Math.min(innerWidth - w - 12, x + 16)) + 'px';
+    tip.style.top = Math.max(12, Math.min(innerHeight - 36, y + 18)) + 'px';
+  }
 }
 let toastT = 0;
 function toast(msg) { toastEl.textContent = msg; toastEl.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('on'), 2600); }
@@ -588,6 +841,154 @@ function beep(freq = 880, dur = 0.12, type = 'square') {
 }
 let partyT = 0;
 function party(msg) { glowMat.uniforms.uParty.value = 1; clearTimeout(partyT); partyT = setTimeout(() => { glowMat.uniforms.uParty.value = 0; }, 8000); if (msg) toast(msg); }
+
+// ---------------------------------------------------------------- interactive fairy lights (nonuniform flicker, preserved glass bulbs)
+let fairyOn = true, fairyTarget = 1, fairyStartT = -10, fairyAnim = 'idle', fairyLevel = 1;
+try { const saved = localStorage.getItem('kz.fairy'); if (saved === '0') { fairyOn = false; fairyTarget = 0; fairyLevel = 0; bulbState.fill(0); bulbStateAttr.needsUpdate = true; } } catch (_) {}
+function toggleFairy(force) {
+  const next = typeof force === 'boolean' ? force : !fairyOn;
+  if (next === fairyOn && fairyAnim === 'idle') return;
+  fairyOn = next;
+  fairyTarget = next ? 1 : 0;
+  fairyAnim = next ? 'on' : 'off';
+  fairyStartT = performance.now() / 1000;
+  try { localStorage.setItem('kz.fairy', next ? '1' : '0'); } catch (_) {}
+  click();
+  setHover(null);
+  toast(next ? 'Fairy lights on.' : 'Fairy lights off.');
+  kick();
+}
+function updateFairy(nowSec, dt) {
+  if (fairyAnim === 'idle') {
+    const tgt = fairyOn ? 1 : 0;
+    if (Math.abs(fairyLevel - tgt) > 0.002) { fairyLevel += (tgt - fairyLevel) * Math.min(1, dt * 8); roomMat.uniforms.uFairy.value = fairyLevel; }
+    return;
+  }
+  const elapsed = Math.max(0, nowSec - fairyStartT);
+  const dur = REDUCED ? 0.45 : (fairyAnim === 'on' ? 1.15 : 0.62);
+  let sum = 0, dirty = false;
+  for (let i = 0; i < bulbCount; i++) {
+    let v;
+    if (REDUCED) {
+      const k = Math.min(1, elapsed / dur), e = k * k * (3 - 2 * k);
+      v = fairyAnim === 'on' ? e : (1 - e);
+    } else if (fairyAnim === 'on') {
+      const le = elapsed - bulbDelay[i];
+      if (le <= 0) v = 0;
+      else if (le < 0.78) {
+        const u = le / 0.78;
+        const dip1 = 1 - 0.52 * Math.exp(-Math.pow((u - 0.22) * 11, 2));
+        const dip2 = 1 - 0.28 * Math.exp(-Math.pow((u - 0.52) * 10, 2));
+        v = Math.min(1, Math.pow(u, 0.75) * dip1 * dip2);
+      } else v = 1;
+    } else {
+      const le = elapsed - bulbDelay[i] * 0.45;
+      if (le <= 0) v = 1;
+      else if (le < 0.44) {
+        const u = le / 0.44;
+        const bump = 0.16 * Math.exp(-Math.pow((u - 0.22) * 11, 2));
+        v = Math.max(0, Math.min(1, Math.pow(1 - u, 1.8) + bump));
+      } else v = 0;
+    }
+    if (Math.abs(bulbState[i] - v) > 0.004) { bulbState[i] = v; dirty = true; }
+    sum += v;
+  }
+  if (dirty) bulbStateAttr.needsUpdate = true;
+  fairyLevel = bulbCount ? sum / bulbCount : fairyTarget;
+  roomMat.uniforms.uFairy.value = fairyLevel;
+  if (elapsed >= dur + 0.05) {
+    const fin = fairyOn ? 1 : 0;
+    bulbState.fill(fin); bulbStateAttr.needsUpdate = true;
+    fairyLevel = fin; roomMat.uniforms.uFairy.value = fin;
+    fairyAnim = 'idle';
+  }
+}
+
+// ---------------------------------------------------------------- curtain & Time-of-Day cycle state machine
+let curtainState = 'idle', curtainT0 = 0, curtainClose = 0, curtainLag = 0, queuedTod = null;
+function applyTodVisuals(name, { syncDesktop = true, remember = true } = {}) {
+  const norm = normTod(name);
+  if (!norm) return;
+  curTod = norm;
+  const m = TOD_META[norm];
+  beamMat.uniforms.uColor.value.setRGB(...m.sunCol);
+  dustMat.uniforms.uColor.value.setRGB(...m.dustCol);
+  bulbBodyMat.uniforms.uAmbient.value = m.amb;
+  roomMat.uniforms.uExposure.value = m.exposure;
+  for (const cm of curtainMeshes) {
+    cm.material.uniforms.uLit.value.setRGB(...m.curtainLit);
+    cm.material.uniforms.uBack.value.setRGB(...m.backlit);
+  }
+  if (remember) { try { localStorage.setItem('kz.tod', norm); } catch (_) {} }
+  if (syncDesktop) tellParentRoom({ kz: 'tod', tod: norm, instant: false });
+}
+applyTodVisuals(curTod, { syncDesktop: false, remember: false });
+
+function setTodWithCurtain(targetTod) {
+  const norm = normTod(targetTod);
+  if (!norm) return;
+  if (curtainState === 'idle') {
+    if (norm === curTod) return;
+    queuedTod = norm;
+    curtainState = 'closing';
+    curtainT0 = performance.now();
+    for (const cm of curtainMeshes) cm.visible = true;
+    click();
+    kick();
+  } else {
+    queuedTod = norm;
+  }
+}
+function cycleTod() {
+  const base = queuedTod || curTod;
+  const next = TOD_ORDER[(TOD_ORDER.indexOf(base) + 1) % TOD_ORDER.length];
+  setTodWithCurtain(next);
+}
+function updateCurtain(nowMs) {
+  const m = TOD_META[curTod], baseBeam = m.beam;
+  if (curtainState === 'idle') {
+    curtainClose = 0; curtainLag = 0;
+    for (const cm of curtainMeshes) { cm.visible = false; cm.material.uniforms.uClose.value = 0; cm.material.uniforms.uLag.value = 0; cm.material.uniforms.uOpacity.value = 0; }
+    beamMat.uniforms.uStrength.value = Number(params.get('beam') || baseBeam);
+    dustMat.uniforms.uOpacity.value = 1;
+    roomMat.uniforms.uClosed.value = 0;
+    return;
+  }
+  const el = (nowMs - curtainT0) / 1000;
+  const closeDur = REDUCED ? 0.30 : 1.05, holdDur = REDUCED ? 0.14 : 0.24, openDur = REDUCED ? 0.30 : 1.05;
+  if (curtainState === 'closing') {
+    const k = Math.min(1, el / closeDur), e = k * k * (3 - 2 * k);
+    curtainClose = e; curtainLag = REDUCED ? 0 : Math.sin(k * Math.PI) * 0.92;
+    const op = Math.min(1, e * 3.2);
+    for (const cm of curtainMeshes) { cm.visible = true; cm.material.uniforms.uClose.value = e; cm.material.uniforms.uLag.value = curtainLag; cm.material.uniforms.uOpacity.value = op; }
+    beamMat.uniforms.uStrength.value = baseBeam * (1 - e);
+    dustMat.uniforms.uOpacity.value = 1 - e * 0.85;
+    roomMat.uniforms.uClosed.value = e;
+    if (k >= 1) { curtainState = 'switching'; curtainT0 = nowMs; }
+  } else if (curtainState === 'switching') {
+    curtainClose = 1; curtainLag = 0;
+    for (const cm of curtainMeshes) { cm.material.uniforms.uClose.value = 1; cm.material.uniforms.uLag.value = 0; cm.material.uniforms.uOpacity.value = 1; }
+    beamMat.uniforms.uStrength.value = 0; dustMat.uniforms.uOpacity.value = 0.15; roomMat.uniforms.uClosed.value = 1;
+    if (el >= holdDur) {
+      const next = queuedTod || TOD_ORDER[(TOD_ORDER.indexOf(curTod) + 1) % TOD_ORDER.length];
+      queuedTod = null; applyTodVisuals(next); toast(`${TOD_META[next].label}`);
+      curtainState = 'opening'; curtainT0 = nowMs;
+    }
+  } else if (curtainState === 'opening') {
+    const k = Math.min(1, el / openDur), e = k * k * (3 - 2 * k);
+    curtainClose = 1 - e; curtainLag = REDUCED ? 0 : -Math.sin(k * Math.PI) * 0.92;
+    const op = Math.min(1, (1 - e) * 3.2);
+    for (const cm of curtainMeshes) { cm.material.uniforms.uClose.value = curtainClose; cm.material.uniforms.uLag.value = curtainLag; cm.material.uniforms.uOpacity.value = op; }
+    beamMat.uniforms.uStrength.value = baseBeam * e;
+    dustMat.uniforms.uOpacity.value = 0.15 + 0.85 * e;
+    roomMat.uniforms.uClosed.value = 1 - e;
+    if (k >= 1) {
+      curtainState = 'idle';
+      if (queuedTod && queuedTod !== curTod) { curtainState = 'closing'; curtainT0 = nowMs; }
+      else { queuedTod = null; for (const cm of curtainMeshes) cm.visible = false; }
+    }
+  }
+}
 
 // lamp switch: the same seat render with the lamp off, loaded on first use
 let lampTarget = 1, lampCur = 1, offReq = null;
@@ -708,9 +1109,10 @@ function placeCrt() {
   const hw = meta.screen.w / 2, hh = meta.screen.h / 2, c = [];
   for (const sx of [-1, 1]) for (const sy of [-1, 1]) c.push(new THREE.Vector3(screenCenter.x + sx * hw, screenCenter.y + sy * hh, screenCenter.z).project(camera));
   const xs = c.map((v) => (v.x + 1) / 2 * innerWidth), ys = c.map((v) => (1 - v.y) / 2 * innerHeight);
-  const l = Math.round(Math.min(...xs)), t = Math.round(Math.min(...ys));
-  const w = Math.round(Math.max(...xs) - l), h = Math.round(Math.max(...ys) - t);
-  Object.assign(crt.style, { left: l + 'px', top: t + 'px', width: w + 'px', height: h + 'px' });
+  const l = Math.floor(Math.min(...xs)), t = Math.floor(Math.min(...ys));
+  const w = Math.ceil(Math.max(...xs)) - l, h = Math.ceil(Math.max(...ys)) - t;
+  const rx = Math.max(4, Math.round(w * 0.036)), ry = Math.max(4, Math.round(h * 0.036));
+  Object.assign(crt.style, { left: l + 'px', top: t + 'px', width: w + 'px', height: h + 'px', borderRadius: `${rx}px / ${ry}px` });
   fitIframe(w, h);
 }
 // small glass (phones): run the site at a real desktop size and scale the picture down onto the tube, like a real CRT
@@ -751,10 +1153,20 @@ function reveal() {     // the live site goes on the glass only once it has draw
 }
 addEventListener('message', (e) => {
   if (e.origin !== location.origin || !e.data || typeof e.data !== 'object') return;
-  if (e.data.kz === 'ready') { siteReady = true; reveal(); }
+  if (e.data.kz === 'ready') { siteReady = true; tellParentRoom({ kz: 'tod', tod: curTod, instant: true }); reveal(); }
+  else if (e.data.kz === 'tod' && typeof e.data.tod === 'string') {
+    const norm = normTod(e.data.tod);
+    if (norm && norm !== curTod) { applyTodVisuals(norm, { syncDesktop: false, remember: true }); kick(); }
+  }
   else if (e.data.kz === 'app' && typeof e.data.id === 'string') {
     seen(e.data.id.slice(0, 60));
     if (e.data.id === 'music' || e.data.id === 'media') radio.stop();      // the computer is about to play something itself
+  }
+});
+addEventListener('storage', (e) => {
+  if (e.key === 'kz.tod' && e.newValue) {
+    const norm = normTod(e.newValue);
+    if (norm && norm !== curTod) { applyTodVisuals(norm, { syncDesktop: false, remember: false }); kick(); }
   }
 });
 function tellParentRoom(msg) {
@@ -776,7 +1188,9 @@ function enter(fast, target) {
   }
   if (zoomed) { ensureIframe(target); return; }
   closeLane(); closeArt(); setHover(null);
-  if (bootT < 0) { bootT = 0; power = 0.001; }
+  saver = false; saverMode = 'off'; scrDirty = true;
+  if (fast) { bootT = Math.max(bootT, 3.45); power = 1; }
+  else { bootT = 2.0; power = 1; }
   hint.classList.remove('on'); lampTarget = 1; radio.duck(0.35);
   const p = parkPose();
   // size the glass area first (as it will be once parked), so the site inside loads at its real desktop size
@@ -847,7 +1261,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('resize', () => {
   const d = pickDpr();
-  if (d !== DPR) { DPR = d; renderer.setPixelRatio(d); composer.setPixelRatio(d); dustMat.uniforms.uDpr.value = d; glowMat.uniforms.uDpr.value = d; }
+  if (d !== DPR) { DPR = d; renderer.setPixelRatio(d); composer.setPixelRatio(d); dustMat.uniforms.uDpr.value = d; glowMat.uniforms.uDpr.value = d; bulbBodyMat.uniforms.uDpr.value = d; }
   renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
   bloom.setSize(innerWidth / 2, innerHeight / 2); finish.uniforms.uRes.value.set(innerWidth, innerHeight); fitFov();
   if (zoomed) { const p = parkPose(); camera.up.copy(UP); setFov(p.fov); camera.position.copy(p.pos); camera.lookAt(p.look); camera.updateMatrixWorld(); placeCrt(); crtMat.uniforms.uBlank.value = 0; revealAt = performance.now() - 500; }
@@ -864,7 +1278,7 @@ const roomQuality = createQualityEngine({
   onChange: (tier) => {
     if (SHOT) return;
     const d = +(Math.max(0.7, pickDpr() * tier.dprScale).toFixed(2));
-    if (d !== DPR) { DPR = d; renderer.setPixelRatio(d); composer.setPixelRatio(d); dustMat.uniforms.uDpr.value = d; glowMat.uniforms.uDpr.value = d; }
+    if (d !== DPR) { DPR = d; renderer.setPixelRatio(d); composer.setPixelRatio(d); dustMat.uniforms.uDpr.value = d; glowMat.uniforms.uDpr.value = d; bulbBodyMat.uniforms.uDpr.value = d; }
     bloom.enabled = tier.bloom;
     kick();
   },
@@ -873,6 +1287,16 @@ window.__kzRoom = {
   get radio() { return radio.state; },
   get dpr() { return DPR; },
   get film() { return film.visible; },
+  get tod() { return curTod; },
+  get fairyOn() { return fairyOn; },
+  get fairyLevel() { return fairyLevel; },
+  get curtain() { return { state: curtainState, close: curtainClose, lag: curtainLag }; },
+  get saver() { return { active: saver, mode: saverMode, x: sv.x, y: sv.y, color: SAVER_COLORS[sv.ci] }; },
+  setSaver(mode) { saverMode = mode; scrDirty = true; kick(); },
+  toggleFairy(force) { toggleFairy(force); },
+  toggleLamp() { toggleLamp(); },
+  cycleTod() { cycleTod(); },
+  setTod(name) { setTodWithCurtain(name); },
   get eggs() { return { found: EGG_KEYS().filter((k) => eggs.has(k)).length, total: EGG_KEYS().length, keys: [...eggs] }; },
   get quality() { return { mode: roomQuality.mode, tier: roomQuality.tier.id, stats: roomQuality.stats }; },
   setQualityMode(m) { roomQuality.setMode(m); },
@@ -935,16 +1359,22 @@ function frame(now) {
   if (!SHOT && !firstFrame && !isIdleHalf) roomQuality.record(now, dt * 1000);
   const t = (now - t0) / 1000;
   if (bootT >= 0) { bootT += SHOT ? 6 : dt; power = Math.min(1, power + dt * 1.6); if (SHOT) power = 1; }
-  const wasSaver = saver; saver = !zoom && !zoomed && now - lastInput > 45000 && !lane.classList.contains('on') && !lb.classList.contains('on');
-  if (saver && !wasSaver) found('screensaver');
-  drawScreen(dt);
+  const idleSaverOk = !zoom && !zoomed && bootT >= 0 && power > 0.35 && !lane.classList.contains('on') && !lb.classList.contains('on');
+  const nextSaver = saverMode === 'on' ? !zoom && !zoomed : (saverMode === 'off' ? false : idleSaverOk);
+  if (nextSaver && !saver) { saver = true; saverShownAt = now; }
+  else if (!nextSaver && saver) { saver = false; scrDirty = true; }
+  if (saver && now - saverShownAt > 18000 && !eggs.has('screensaver')) found('screensaver');
+  drawScreen(dt, t);
   if (scrDirty) { scrTex.needsUpdate = true; scrDirty = false; }
   const animT = REDUCED ? 0 : t;
   crtMat.uniforms.uTime.value = animT; crtMat.uniforms.uPower.value = power;
   beamMat.uniforms.uTime.value = animT; dustMat.uniforms.uTime.value = animT; glowMat.uniforms.uTime.value = animT; finish.uniforms.uTime.value = animT;
+  for (const cm of curtainMeshes) { cm.material.uniforms.uTime.value = animT; cm.material.uniforms.uLamp.value = lampCur; }
   if (pendingMove) { setHover(pick(pendingMove[0], pendingMove[1]), pendingMove[0], pendingMove[1]); pendingMove = null; }
   lampCur += (lampTarget - lampCur) * Math.min(1, dt * 14); if (Math.abs(lampTarget - lampCur) < 0.002) lampCur = lampTarget;
   roomMat.uniforms.uLamp.value = lampCur;
+  updateFairy(now / 1000, dt);
+  updateCurtain(now);
   if (zoom) {
     let k = Math.min(ZF || 1, (now - zoom.t0) / zoom.dur), e = ease(k);
     if (zoom.film) {

@@ -58,14 +58,14 @@
   body.small #crt { border-radius: 8px / 7px; }
   body.zoomed #skip, body.zoomed #hint { display: none; }
   /* the live site, shown exactly over the CRT glass once the camera has pushed in */
-  #crt { position: fixed; z-index: 5; overflow: hidden; border-radius: 14px / 12px; opacity: 0; pointer-events: none; transition: opacity .12s ease;   /* leaves fast, so it never hangs in the air while the camera pulls back */
-         box-shadow: 0 0 0 2px #0a0b0b; background: #000; }   /* no glow outside the glass: it read as light leaking onto the bezel */
-  #crt.on { opacity: 1; pointer-events: auto; transition: opacity .5s ease; }
+  #crt { position: fixed; z-index: 5; overflow: hidden; border-radius: 14px / 11px; opacity: 0; pointer-events: none; transition: opacity .12s ease;   /* leaves fast, so it never hangs in the air while the camera pulls back */
+         box-shadow: 0 0 0 1px rgba(6,7,8,.92); background: #040506; }   /* tight dark rubber seal, zero light leak onto bezel */
+  #crt.on { opacity: 1; pointer-events: auto; transition: opacity .45s ease; }
   #crt iframe { border: 0; width: 100%; height: 100%; display: block; background: #000; }
   #crt .glass { position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
-    background: repeating-linear-gradient(to bottom, rgba(0,0,0,0) 0, rgba(0,0,0,0) 2px, rgba(0,0,0,.07) 3px),
-                radial-gradient(ellipse at 50% 45%, rgba(255,255,255,.05) 0, rgba(0,0,0,0) 55%, rgba(0,0,0,.35) 100%);
-    box-shadow: inset 0 0 60px rgba(0,0,0,.55); }
+    background: repeating-linear-gradient(to bottom, rgba(0,0,0,0) 0, rgba(0,0,0,0) 2px, rgba(0,0,0,.06) 3px),
+                radial-gradient(ellipse at 50% 45%, rgba(255,255,255,.045) 0, rgba(0,0,0,0) 58%, rgba(0,0,0,.30) 100%);
+    box-shadow: inset 0 0 42px rgba(0,0,0,.48), inset 0 0 8px rgba(0,0,0,.68); }
   /* hover label, small messages */
   #tip { position: fixed; z-index: 6; pointer-events: none; color: #fff6e6; font-size: 12px; padding: 4px 8px; border-radius: 3px; background: rgba(20,12,6,.82);
          border: 1px solid rgba(255,246,230,.35); opacity: 0; transition: opacity .15s; white-space: nowrap; transform: translateX(0); }

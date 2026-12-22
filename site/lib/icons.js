@@ -13,7 +13,7 @@ const BUILD = {
   snake: () => S.buildFromRows(snakeIcon), inbox: () => S.buildFromRows(inboxIcon), reversi: () => S.buildFromRows(reversiIcon), typer: () => S.buildFromRows(typerIcon),
   sun: S.buildSun, net: S.buildNet, speaker: S.buildSpeaker, fx: S.buildFx,
   avatar: S.buildAvatar, logo: S.buildLogo, error: S.buildErrorIcon, info: S.buildInfoIcon,
-  power: S.buildPower, sunset: S.buildSunset, moon: S.buildMoon, logoff: S.buildLogoff, cursor: S.buildCursor,
+  power: S.buildPower, morning: S.buildMorning, sunset: S.buildSunset, moon: S.buildMoon, logoff: S.buildLogoff, cursor: S.buildCursor,
 };
 const voxCache = new Map();
 export function voxFor(key) {

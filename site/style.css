@@ -222,10 +222,11 @@ html.kz-dragging, html.kz-dragging * { user-select: none !important; -webkit-use
 .kz-dialog-btns { display: flex; justify-content: center; gap: 7px; margin-top: 16px; }
 .kz-props .kz-dialog-btns { justify-content: flex-end; }
 .kz-props .xp-groupbox + .xp-groupbox { margin-top: 10px; }
-.tod-row { display: flex; gap: 10px; justify-content: space-between; }
+.tod-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px 12px; justify-items: center; }
 .tod-opt { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.tod-sw { width: 96px; height: 58px; border: 1px solid #7f9db9; box-shadow: inset 0 0 0 1px #fff; }
-.tod-day { background: linear-gradient(180deg, #1d5ccf 0%, #3f86e6 38%, #cfe3f6 58%, #4a9f22 60%, #25681a 100%); }
+.tod-sw { width: 96px; height: 50px; border: 1px solid #7f9db9; box-shadow: inset 0 0 0 1px #fff; }
+.tod-morning { background: linear-gradient(180deg, #3c7be0 0%, #8fc0f8 36%, #ffe3bf 58%, #5aa833 60%, #2f721e 100%); }
+.tod-afternoon, .tod-day { background: linear-gradient(180deg, #1d5ccf 0%, #3f86e6 38%, #cfe3f6 58%, #4a9f22 60%, #25681a 100%); }
 .tod-sunset { background: linear-gradient(180deg, #2b3f8f 0%, #7a64b6 30%, #f29a72 50%, #ffd39a 58%, #5d6e2a 60%, #2f3d14 100%); }
 .tod-night { background: radial-gradient(circle at 74% 22%, #fff 0 2px, transparent 3px), linear-gradient(180deg, #040a1f 0%, #0b1a44 38%, #2f4777 58%, #1d3a1c 60%, #0b170b 100%); }
 
@@ -413,6 +414,7 @@ html.kz-dragging, html.kz-dragging * { user-select: none !important; -webkit-use
 .tp-ico canvas { width: 18px; height: auto; display: block; image-rendering: pixelated; }
 .tod-radio .tp-ico canvas { width: 14px; }
 .tod-radio { gap: 5px; }
+html[data-tod="morning"] #kz-login .login-mid, html[data-tod="morning"] .welcome-mid { background: radial-gradient(120% 90% at 12% 0%, #ffe6bf 0%, #8ebaf5 36%, #5a86dc 72%); }
 html[data-tod="sunset"] #kz-login .login-mid, html[data-tod="sunset"] .welcome-mid { background: radial-gradient(120% 90% at 12% 0%, #f3b48f 0%, #9a7fd0 34%, #5a6cd0 70%); }
 html[data-tod="night"] #kz-login .login-mid, html[data-tod="night"] .welcome-mid { background: radial-gradient(120% 90% at 12% 0%, #4c64b8 0%, #2d3f8e 34%, #1d2a6a 72%); }
 html[data-tod="sunset"] .clock { color: #ffe6c2; }
