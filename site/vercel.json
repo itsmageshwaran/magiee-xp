@@ -22,9 +22,15 @@
       ]
     },
     {
-      "source": "/room/(proj.*|push-.*|room\\.glb|poster\\.jpg|og\\.jpg)",
+      "source": "/room/(env/(?!manifest\\.json$).*|art/.*|room\\.glb|poster\\.(jpg|webp)|desktop\\.(jpg|webp)|og\\.jpg)",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+      ]
+    },
+    {
+      "source": "/room/env/manifest\\.json",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=300, must-revalidate" }
       ]
     },
     {

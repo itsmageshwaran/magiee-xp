@@ -68,9 +68,20 @@ const bar = document.querySelector('#loadbar i');
 const prog = { meta: 0, glb: 0, a: 0 };
 const showP = () => { bar.style.width = Math.round(4 + 172 * (prog.meta * 0.05 + prog.glb * 0.45 + prog.a * 0.5)) + 'px'; };
 const texLoader = new THREE.TextureLoader();
-function loadTex(url) {
+function loadTex(url, opts = {}) {
   return texLoader.loadAsync(url).then((t) => {
-    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.generateMipmaps = true;
+    t.colorSpace = opts.linear ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+    if (opts.atlas) {
+      // Zero mipmap bleeding across packed sprite/animation atlas tile borders + 33% less VRAM.
+      t.generateMipmaps = false;
+      t.minFilter = THREE.LinearFilter;
+      t.magFilter = THREE.LinearFilter;
+      t.anisotropy = 1;
+    } else {
+      t.anisotropy = 8;
+      t.generateMipmaps = true;
+    }
     return t;
   });
 }
@@ -85,16 +96,18 @@ const initTodName = (() => { try { const v = localStorage.getItem('kz.tod'); ret
 let texA, bootHdrData = null;
 if (bootHdr && bootHdr.passes && bootHdr.tods) {
   try {
+    const ext = bootHdr.ext || 'jpg';
+    const useRatio = !!(bootHdr.curtainRgba && bootHdr.curtainRgba.ratioMaps);
     const [aO, aC, la, fa, lac, fac] = await Promise.all([
-      loadTex(`/room/env/envA_open_${initTodName}.jpg`),
-      loadTex(`/room/env/envA_closed_${initTodName}.jpg`),
-      loadTex('/room/env/deltaA_lamp.jpg'),
-      loadTex('/room/env/deltaA_fairy.jpg'),
-      loadTex('/room/env/deltaA_lamp_closed.jpg'),
-      loadTex('/room/env/deltaA_fairy_closed.jpg'),
+      loadTex(`/room/env/envA_open_${initTodName}.${ext}`),
+      useRatio ? loadTex(`/room/env/envA_ratio_${initTodName}.webp`, { linear: true }) : loadTex(`/room/env/envA_closed_${initTodName}.${ext}`),
+      loadTex(`/room/env/deltaA_lamp.${ext}`),
+      loadTex(`/room/env/deltaA_fairy.${ext}`),
+      loadTex(`/room/env/deltaA_lamp_closed.${ext}`),
+      loadTex(`/room/env/deltaA_fairy_closed.${ext}`),
     ]);
     texA = aO;
-    bootHdrData = { manifest: bootHdr, aO, aC, la, fa, lac, fac };
+    bootHdrData = { manifest: bootHdr, aO, aC, la, fa, lac, fac, useRatio, ext };
     prog.a = 1; showP();
   } catch {
     texA = await loadTex('/room/projA.jpg').then((t) => { prog.a = 1; showP(); return t; });
@@ -116,9 +129,11 @@ const roomMat = new THREE.ShaderMaterial({
               tALamp: { value: texA }, tAFairy: { value: texA }, tALampClosed: { value: texA }, tAFairyClosed: { value: texA },
               tBLamp: { value: texA }, tBFairy: { value: texA },
               tCEnv: { value: texA }, tCEnvTo: { value: texA }, tCLamp: { value: texA }, tCFairy: { value: texA },
-              uHasAtlas: { value: 0 }, uCFrame: { value: -1 }, uCSwap: { value: 0 },
-              uCCrop: { value: new THREE.Vector4(0.60, 0.37, 1.00, 0.97) },
-              uCGrid: { value: new THREE.Vector3(5, 4, 20) },
+              uHasAtlas: { value: 0 }, uCurtainRgba: { value: 0 }, uHasRatio: { value: 0 }, uRatioScale: { value: 1.05 },
+              uCFrame: { value: -1 }, uCSwap: { value: 0 },
+              uCCrop: { value: new THREE.Vector4(0.63, 0.42, 1.00, 0.945) },
+              uCGrid: { value: new THREE.Vector3(4, 4, 16) },
+              uCPad: { value: new THREE.Vector4(592, 840, 2, 0) },
               uVPa: { value: projA.vp }, uVPb: { value: projB.vp }, tDa: { value: null }, tDb: { value: null },
               uCa: { value: projA.cam.position.clone() }, uCb: { value: projB.cam.position.clone() },
               uMixB: { value: 0 }, uHasB: { value: 0 }, uLamp: { value: 1 }, uHasOff: { value: 0 },
@@ -131,10 +146,11 @@ const roomMat = new THREE.ShaderMaterial({
     void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vPa = uVPa * w; vPb = uVPb * w; gl_Position = projectionMatrix * viewMatrix * w; }`,
   fragmentShader: `
     // Strictly 15 sampler2D uniforms (<= WebGL 16-unit hardware guarantee on all GPUs).
-    // Legacy mode reuses tALamp as tAoff; switching (uClosed == 1) reuses tA as envA_closed_<target>.
+    // Legacy mode reuses tALamp as tAoff; switching (uClosed == 1, uMixB == 0) reuses tB as envA_open_<target>
+    // (or tA as envA_closed_<target> in legacy closed mode) for razor-sharp 1600x1600 crossfades.
     uniform sampler2D tA, tB, tAClosed, tALamp, tAFairy, tALampClosed, tAFairyClosed, tBLamp, tBFairy, tCEnv, tCEnvTo, tCLamp, tCFairy, tDa, tDb;
-    uniform float uMixB, uHasB, uLamp, uHasOff, uFairy, uClosed, uHdr, uExposure, uKenc, uMaxY, uLip, uB0, uBs, uHasAtlas, uCFrame, uCSwap;
-    uniform vec4 uCCrop; uniform vec3 uCGrid;
+    uniform float uMixB, uHasB, uLamp, uHasOff, uFairy, uClosed, uHdr, uExposure, uKenc, uMaxY, uLip, uB0, uBs, uHasAtlas, uCurtainRgba, uHasRatio, uRatioScale, uCFrame, uCSwap;
+    uniform vec4 uCCrop, uCPad; uniform vec3 uCGrid;
     uniform vec3 uCa, uCb, uScrC; uniform vec2 uScrH; varying vec4 vPa, vPb; varying vec3 vW;
     float lin(float d){ return (2.0 * ${PN.toFixed(2)} * ${PF.toFixed(1)}) / (${(PF + PN).toFixed(2)} - (d * 2.0 - 1.0) * ${(PF - PN).toFixed(2)}); }
     vec3 decHdr(vec3 y){ y = clamp(y, vec3(0.0), vec3(uMaxY)); return uKenc * y / max(vec3(1.0) - y, vec3(1.0 - uMaxY)); }
@@ -165,17 +181,39 @@ const roomMat = new THREE.ShaderMaterial({
       float cols = uCGrid.x, rows = uCGrid.y;
       float cx = mod(fi, cols);
       float ry = floor(fi / cols);
+      if (uCurtainRgba > 0.5) {
+        float fw = uCPad.x, fh = uCPad.y, pad = uCPad.z;
+        float pw = fw + 2.0 * pad, ph = fh + 2.0 * pad;
+        float AW = cols * pw, AH = rows * ph;
+        vec2 q = clamp((ua - uCCrop.xy) / (uCCrop.zw - uCCrop.xy), vec2(0.0), vec2(1.0));
+        return vec2((cx * pw + pad + 0.5 + q.x * (fw - 1.0)) / AW,
+                    1.0 - (ry * ph + pad + 0.5 + (1.0 - q.y) * (fh - 1.0)) / AH);
+      }
       vec2 q = clamp((ua - uCCrop.xy) / (uCCrop.zw - uCCrop.xy), vec2(0.004), vec2(0.996));
       return vec2((cx + q.x) / cols, 1.0 - (ry + 1.0 - q.y) / rows);
     }
     vec3 evalA(vec2 uv){
       vec2 c = clamp(uv, 0.001, 0.999);
       if (uHdr > 0.5) {
-        vec3 baseA = uClosed < 0.999 ? decHdr(texture2D(tA, c).rgb) : vec3(0.0);
-        if (uClosed > 0.001) {
-          vec3 baseC = decHdr(texture2D(tAClosed, c).rgb);
-          if (uCSwap > 0.001) baseC = mix(baseC, decHdr(texture2D(tA, c).rgb), uCSwap);
-          baseA = uClosed >= 0.999 ? baseC : mix(baseA, baseC, uClosed);
+        vec3 baseA;
+        if (uHasRatio > 0.5) {
+          // Layer A + C: Full native 1600x1600 static room & foreground props NEVER replaced by low-res frames!
+          baseA = decHdr(texture2D(tA, c).rgb);
+          if (uClosed > 0.001) {
+            vec3 r = texture2D(tAClosed, c).rgb * uRatioScale;
+            baseA *= mix(vec3(1.0), r, uClosed);
+            if (uCSwap > 0.001) {
+              vec3 baseTo = decHdr(texture2D(tB, c).rgb) * r;
+              baseA = mix(baseA, baseTo, uCSwap);
+            }
+          }
+        } else {
+          baseA = uClosed < 0.999 ? decHdr(texture2D(tA, c).rgb) : vec3(0.0);
+          if (uClosed > 0.001) {
+            vec3 baseC = decHdr(texture2D(tAClosed, c).rgb);
+            if (uCSwap > 0.001) baseC = mix(baseC, decHdr(texture2D(tA, c).rgb), uCSwap);
+            baseA = uClosed >= 0.999 ? baseC : mix(baseA, baseC, uClosed);
+          }
         }
         vec3 tot = baseA;
         if (uLamp > 0.001) {
@@ -194,37 +232,83 @@ const roomMat = new THREE.ShaderMaterial({
           }
           tot += uFairy * fairyA;
         }
-        // True Blender Cycles moving cloth overlay inside CamA crop box (zero GPU second curtain!).
+        // Layer B: True Blender Cycles holdout cloth overlay inside CamA crop box.
         if (uHasAtlas > 0.5 && uCFrame >= 0.0) {
-          float cmask = smoothstep(uCCrop.x, uCCrop.x + 0.025, c.x)
-                      * smoothstep(uCCrop.y, uCCrop.y + 0.045, c.y)
-                      * (1.0 - smoothstep(uCCrop.w - 0.025, uCCrop.w, c.y));
-          if (cmask > 0.001) {
-            float maxF = uCGrid.z - 1.0;
-            float cf = clamp(uCFrame, 0.0, maxF);
-            float f0 = floor(cf);
-            float f1 = min(f0 + 1.0, maxF);
-            float ft = smoothstep(0.22, 0.78, cf - f0);
-            vec2 tuv0 = curtainTileUv(c, f0);
-            vec2 tuv1 = curtainTileUv(c, f1);
-            vec3 ct = decHdr(texture2D(tCEnv, tuv0).rgb);
-            if (ft > 0.001) ct = mix(ct, decHdr(texture2D(tCEnv, tuv1).rgb), ft);
-            if (uCSwap > 0.001) {
-              vec3 ct2 = decHdr(texture2D(tCEnvTo, tuv0).rgb);
-              if (ft > 0.001) ct2 = mix(ct2, decHdr(texture2D(tCEnvTo, tuv1).rgb), ft);
-              ct = mix(ct, ct2, uCSwap);
+          if (uCurtainRgba > 0.5) {
+            if (c.x >= uCCrop.x && c.x <= uCCrop.z && c.y >= uCCrop.y && c.y <= uCCrop.w) {
+              float maxF = uCGrid.z - 1.0;
+              float cf = clamp(uCFrame, 0.0, maxF);
+              float f0 = floor(cf + 0.5);
+              float f1 = f0;
+              float ft = 0.0;
+              vec2 tuv0 = curtainTileUv(c, f0);
+              vec2 tuv1 = curtainTileUv(c, f1);
+              vec4 s0 = texture2D(tCEnv, tuv0);
+              vec3 c0 = decHdr(s0.rgb); float a0 = s0.a;
+              vec3 ct = c0; float ca = a0;
+              if (ft > 0.001) {
+                vec4 s1 = texture2D(tCEnv, tuv1);
+                vec3 c1 = decHdr(s1.rgb); float a1 = s1.a;
+                ca = mix(a0, a1, ft);
+                ct = ca > 0.002 ? mix(c0 * a0, c1 * a1, ft) / ca : vec3(0.0);
+              }
+              if (uCSwap > 0.001) {
+                vec4 s0b = texture2D(tCEnvTo, tuv0);
+                vec3 c0b = decHdr(s0b.rgb); float a0b = s0b.a;
+                vec3 ctb = c0b; float cab = a0b;
+                if (ft > 0.001) {
+                  vec4 s1b = texture2D(tCEnvTo, tuv1);
+                  cab = mix(a0b, s1b.a, ft);
+                  ctb = cab > 0.002 ? mix(c0b * a0b, decHdr(s1b.rgb) * s1b.a, ft) / cab : vec3(0.0);
+                }
+                ct = mix(ct, ctb, uCSwap);
+                ca = mix(ca, cab, uCSwap);
+              }
+              if (ca > 0.002) {
+                if (uLamp > 0.001) {
+                  vec3 cl = decHdr(texture2D(tCLamp, tuv0).rgb);
+                  if (ft > 0.001) cl = mix(cl, decHdr(texture2D(tCLamp, tuv1).rgb), ft);
+                  ct += uLamp * cl;
+                }
+                if (uFairy > 0.001) {
+                  vec3 cfy = decHdr(texture2D(tCFairy, tuv0).rgb);
+                  if (ft > 0.001) cfy = mix(cfy, decHdr(texture2D(tCFairy, tuv1).rgb), ft);
+                  ct += uFairy * cfy;
+                }
+                tot = mix(tot, ct, ca);
+              }
             }
-            if (uLamp > 0.001) {
-              vec3 cl = decHdr(texture2D(tCLamp, tuv0).rgb);
-              if (ft > 0.001) cl = mix(cl, decHdr(texture2D(tCLamp, tuv1).rgb), ft);
-              ct += uLamp * cl;
+          } else {
+            float cmask = smoothstep(uCCrop.x, uCCrop.x + 0.025, c.x)
+                        * smoothstep(uCCrop.y, uCCrop.y + 0.045, c.y)
+                        * (1.0 - smoothstep(uCCrop.w - 0.025, uCCrop.w, c.y));
+            if (cmask > 0.001) {
+              float maxF = uCGrid.z - 1.0;
+              float cf = clamp(uCFrame, 0.0, maxF);
+              float f0 = floor(cf);
+              float f1 = min(f0 + 1.0, maxF);
+              float ft = smoothstep(0.22, 0.78, cf - f0);
+              vec2 tuv0 = curtainTileUv(c, f0);
+              vec2 tuv1 = curtainTileUv(c, f1);
+              vec3 ct = decHdr(texture2D(tCEnv, tuv0).rgb);
+              if (ft > 0.001) ct = mix(ct, decHdr(texture2D(tCEnv, tuv1).rgb), ft);
+              if (uCSwap > 0.001) {
+                vec3 ct2 = decHdr(texture2D(tCEnvTo, tuv0).rgb);
+                if (ft > 0.001) ct2 = mix(ct2, decHdr(texture2D(tCEnvTo, tuv1).rgb), ft);
+                ct = mix(ct, ct2, uCSwap);
+              }
+              if (uLamp > 0.001) {
+                vec3 cl = decHdr(texture2D(tCLamp, tuv0).rgb);
+                if (ft > 0.001) cl = mix(cl, decHdr(texture2D(tCLamp, tuv1).rgb), ft);
+                ct += uLamp * cl;
+              }
+              if (uFairy > 0.001) {
+                vec3 cfy = decHdr(texture2D(tCFairy, tuv0).rgb);
+                if (ft > 0.001) cfy = mix(cfy, decHdr(texture2D(tCFairy, tuv1).rgb), ft);
+                ct += uFairy * cfy;
+              }
+              tot = mix(tot, ct, cmask);
             }
-            if (uFairy > 0.001) {
-              vec3 cfy = decHdr(texture2D(tCFairy, tuv0).rgb);
-              if (ft > 0.001) cfy = mix(cfy, decHdr(texture2D(tCFairy, tuv1).rgb), ft);
-              ct += uFairy * cfy;
-            }
-            tot = mix(tot, ct, cmask);
           }
         }
         return applyAgx(tot);
@@ -333,7 +417,7 @@ const g = scr.getContext('2d');
 const scrTex = new THREE.CanvasTexture(scr); scrTex.colorSpace = THREE.SRGBColorSpace;
 const desk = new Image();
 desk.onload = () => { scrDirty = true; kick(); };
-desk.src = '/room/desktop.jpg';
+desk.src = '/room/desktop.webp';
 let power = 0, bootT = -1;
 function roundRect(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
 const SAVER_COLORS = ['#ff9f43', '#4ee4ff', '#6dff8f', '#b59cff', '#ff739e', '#ffe066'];
@@ -606,10 +690,10 @@ partyWallPts.renderOrder = 6; partyWallPts.frustumCulled = false; partyWallPts.v
 // ---------------------------------------------------------------- shared 4-state Time-of-Day + animated cloth curtains
 const TOD_ORDER = ['morning', 'afternoon', 'sunset', 'night'];
 const TOD_META = {
-  morning:   { label: 'Morning',   sunCol: [1.0, 0.88, 0.70], dustCol: [1.0, 0.92, 0.76], beam: 0.052, curtainLit: [0.82, 0.72, 0.60], backlit: [1.0, 0.84, 0.64], amb: 0.92, exposure: 0.5 },
-  afternoon: { label: 'Afternoon', sunCol: [1.0, 0.95, 0.84], dustCol: [1.0, 0.96, 0.86], beam: 0.060, curtainLit: [0.86, 0.82, 0.76], backlit: [0.95, 0.96, 1.0],  amb: 1.0,  exposure: 0.5 },
-  sunset:    { label: 'Sunset',    sunCol: [1.0, 0.72, 0.42], dustCol: [1.0, 0.80, 0.52], beam: 0.050, curtainLit: [0.90, 0.56, 0.30], backlit: [1.0, 0.58, 0.28], amb: 0.72, exposure: 0.5 },
-  night:     { label: 'Night',     sunCol: [0.58, 0.72, 1.0], dustCol: [0.70, 0.80, 1.0], beam: 0.018, curtainLit: [0.16, 0.24, 0.46], backlit: [0.22, 0.38, 0.78], amb: 0.38, exposure: 0.5 },
+  morning:   { label: 'Morning',   sunCol: [1.0, 0.88, 0.70], dustCol: [1.0, 0.92, 0.76], beam: 0.052, exposure: 0.5 },
+  afternoon: { label: 'Afternoon', sunCol: [1.0, 0.95, 0.84], dustCol: [1.0, 0.96, 0.86], beam: 0.060, exposure: 0.5 },
+  sunset:    { label: 'Sunset',    sunCol: [1.0, 0.72, 0.42], dustCol: [1.0, 0.80, 0.52], beam: 0.050, exposure: 0.5 },
+  night:     { label: 'Night',     sunCol: [0.58, 0.72, 1.0], dustCol: [0.70, 0.80, 1.0], beam: 0.018, exposure: 0.5 },
 };
 const normTod = (v) => (v === 'day' ? 'afternoon' : (TOD_META[v] ? v : ''));
 let curTod = initTodName;
@@ -962,13 +1046,19 @@ function updateFairy(nowSec, dt) {
 }
 
 // ---------------------------------------------------------------- HDR linear light-group loader (lazy per-TOD + LRU cache)
-let hdrActive = false, hdrManifest = null, hdrSharedReady = false, hdrAtlasMeta = null, hdrAtlasSharedReady = false;
+let hdrActive = false, hdrManifest = null, hdrExt = 'jpg', hdrUseRatio = false, hdrRgbaAtlas = false;
+let hdrSharedReady = false, hdrAtlasMeta = null, hdrAtlasSharedReady = false;
 const hdrPassCache = new Map();
 const todLru = [];
 const MAX_CACHED_TODS = 3;
+const atlasKey = (name) => (hdrRgbaAtlas ? `curtain_rgba_${name}` : `curtain_atlas_${name}`);
+const closedKey = (name) => (hdrUseRatio ? `envA_ratio_${name}` : `envA_closed_${name}`);
 function loadHdrPass(key) {
   if (hdrPassCache.has(key)) return Promise.resolve(hdrPassCache.get(key));
-  return loadTex(`/room/env/${key}.jpg`).then((t) => { hdrPassCache.set(key, t); return t; });
+  const isAtlas = key.startsWith('curtain_rgba_') || key.startsWith('curtain_atlas_');
+  const isRatio = key.startsWith('envA_ratio_');
+  const ext = (key.startsWith('curtain_rgba_') || isRatio) ? 'webp' : (key.startsWith('curtain_atlas_') ? 'jpg' : hdrExt);
+  return loadTex(`/room/env/${key}.${ext}`, { atlas: isAtlas, linear: isRatio }).then((t) => { hdrPassCache.set(key, t); return t; });
 }
 function touchTodLru(name) {
   const i = todLru.indexOf(name);
@@ -978,7 +1068,7 @@ function touchTodLru(name) {
     const idx = todLru.findIndex((t) => t !== curTod && t !== queuedTod);
     if (idx < 0) break;
     const [evict] = todLru.splice(idx, 1);
-    for (const prefix of ['envA_open_', 'envA_closed_', 'envB_open_', 'curtain_atlas_']) {
+    for (const prefix of ['envA_open_', hdrUseRatio ? 'envA_ratio_' : 'envA_closed_', 'envB_open_', hdrRgbaAtlas ? 'curtain_rgba_' : 'curtain_atlas_']) {
       const k = prefix + evict;
       const t = hdrPassCache.get(k);
       if (t) { t.dispose(); hdrPassCache.delete(k); }
@@ -987,19 +1077,19 @@ function touchTodLru(name) {
 }
 function ensureHdrTod(name, includeB = true) {
   if (!hdrManifest) return Promise.resolve(false);
-  const jobs = [loadHdrPass(`envA_open_${name}`), loadHdrPass(`envA_closed_${name}`)];
+  const jobs = [loadHdrPass(`envA_open_${name}`), loadHdrPass(closedKey(name))];
   if (includeB) jobs.push(loadHdrPass(`envB_open_${name}`));
-  if (hdrAtlasMeta) jobs.push(loadHdrPass(`curtain_atlas_${name}`).catch(() => null));
+  if (hdrAtlasMeta) jobs.push(loadHdrPass(atlasKey(name)).catch(() => null));
   return Promise.all(jobs).then(([aO, aC, bO]) => { touchTodLru(name); return { aO, aC, bO }; });
 }
 function hasAtlasFor(name) {
-  return !!(hdrAtlasMeta && hdrAtlasSharedReady && hdrPassCache.has(`curtain_atlas_${name}`));
+  return !!(hdrAtlasMeta && hdrAtlasSharedReady && hdrPassCache.has(atlasKey(name)));
 }
 function bindHdrTod(name) {
-  const aO = hdrPassCache.get(`envA_open_${name}`), aC = hdrPassCache.get(`envA_closed_${name}`), bO = hdrPassCache.get(`envB_open_${name}`);
+  const aO = hdrPassCache.get(`envA_open_${name}`), aC = hdrPassCache.get(closedKey(name)), bO = hdrPassCache.get(`envB_open_${name}`);
   if (!aO || !aC || !hdrPassCache.has('deltaA_lamp')) return false;
   roomMat.uniforms.tA.value = aO; roomMat.uniforms.tAClosed.value = aC;
-  const cat = hdrPassCache.get(`curtain_atlas_${name}`);
+  const cat = hdrPassCache.get(atlasKey(name));
   if (cat && hdrAtlasSharedReady) {
     roomMat.uniforms.tCEnv.value = cat;
     roomMat.uniforms.uHasAtlas.value = 1;
@@ -1018,15 +1108,21 @@ function preloadNextTod() {
 function ensureCurtainShared() {
   if (!hdrAtlasMeta || hdrAtlasSharedReady) return Promise.resolve(hdrAtlasSharedReady);
   return Promise.all([
-    loadHdrPass('curtain_atlas_lamp'),
-    loadHdrPass('curtain_atlas_fairy'),
-    loadHdrPass(`curtain_atlas_${curTod}`),
+    loadHdrPass(atlasKey('lamp')),
+    loadHdrPass(atlasKey('fairy')),
+    loadHdrPass(atlasKey(curTod)),
   ]).then(([cl, cf, ce]) => {
     roomMat.uniforms.tCLamp.value = cl; roomMat.uniforms.tCFairy.value = cf;
     roomMat.uniforms.uCCrop.value.set(...hdrAtlasMeta.crop);
     roomMat.uniforms.uCGrid.value.set(hdrAtlasMeta.cols, hdrAtlasMeta.rows, hdrAtlasMeta.frames);
+    if (hdrRgbaAtlas) {
+      roomMat.uniforms.uCPad.value.set(hdrAtlasMeta.frameW, hdrAtlasMeta.frameH, hdrAtlasMeta.pad || 0, 0);
+      roomMat.uniforms.uCurtainRgba.value = 1;
+    } else {
+      roomMat.uniforms.uCurtainRgba.value = 0;
+    }
     hdrAtlasSharedReady = true;
-    const cNow = hdrPassCache.get(`curtain_atlas_${curTod}`) || ce;
+    const cNow = hdrPassCache.get(atlasKey(curTod)) || ce;
     if (cNow) { roomMat.uniforms.tCEnv.value = cNow; roomMat.uniforms.uHasAtlas.value = 1; }
     kick();
     return true;
@@ -1039,11 +1135,14 @@ function startLegacyFallbacks() {
 }
 function initHdrPipeline() {
   if (!bootHdrData) { startLegacyFallbacks(); return; }
-  const { manifest, aO, aC, la, fa, lac, fac } = bootHdrData;
+  const { manifest, aO, aC, la, fa, lac, fac, useRatio, ext } = bootHdrData;
   hdrManifest = manifest;
-  hdrAtlasMeta = manifest.curtain && manifest.curtain.atlases ? manifest.curtain : null;
+  hdrExt = ext || 'jpg';
+  hdrUseRatio = !!useRatio;
+  hdrRgbaAtlas = !!(manifest.curtainRgba && manifest.curtainRgba.atlases);
+  hdrAtlasMeta = hdrRgbaAtlas ? manifest.curtainRgba : (manifest.curtain && manifest.curtain.atlases ? manifest.curtain : null);
   hdrPassCache.set(`envA_open_${curTod}`, aO);
-  hdrPassCache.set(`envA_closed_${curTod}`, aC);
+  hdrPassCache.set(closedKey(curTod), aC);
   hdrPassCache.set('deltaA_lamp', la);
   hdrPassCache.set('deltaA_fairy', fa);
   hdrPassCache.set('deltaA_lamp_closed', lac);
@@ -1051,6 +1150,9 @@ function initHdrPipeline() {
   roomMat.uniforms.tA.value = aO; roomMat.uniforms.tAClosed.value = aC;
   roomMat.uniforms.tALamp.value = la; roomMat.uniforms.tAFairy.value = fa;
   roomMat.uniforms.tALampClosed.value = lac; roomMat.uniforms.tAFairyClosed.value = fac;
+  roomMat.uniforms.uHasRatio.value = hdrUseRatio ? 1 : 0;
+  roomMat.uniforms.uRatioScale.value = (manifest.curtainRgba && manifest.curtainRgba.ratioScale) || 1.05;
+  roomMat.uniforms.uCurtainRgba.value = hdrRgbaAtlas ? 1 : 0;
   roomMat.uniforms.uKenc.value = manifest.kEnc || 0.55;
   roomMat.uniforms.uMaxY.value = manifest.maxY || 0.985;
   roomMat.uniforms.uExposure.value = manifest.exposure ?? 0.5;
@@ -1087,11 +1189,13 @@ function applyTodVisuals(name, { syncDesktop = true, remember = true } = {}) {
 }
 applyTodVisuals(curTod, { syncDesktop: false, remember: false });
 
+const curNorm = normTod;
+// Ensure setTodWithCurtain / cycleTod also resume cleanly from 'pinned' test state.
 function setTodWithCurtain(targetTod) {
-  const norm = normTod(targetTod);
+  const norm = curNorm(targetTod);
   if (!norm) return;
   if (hdrActive) { ensureCurtainShared().catch(() => {}); ensureHdrTod(norm, true).catch(() => {}); }
-  if (curtainState === 'idle') {
+  if (curtainState === 'idle' || curtainState === 'pinned') {
     if (norm === curTod) return;
     curtainPinnedClosed = false;
     queuedTod = norm; curtainState = 'closing'; curtainT0 = performance.now();
@@ -1106,7 +1210,8 @@ function cycleTod() {
 }
 function updateCurtain(nowMs) {
   const m = TOD_META[curTod], baseBeam = m.beam;
-  const maxFi = hdrAtlasMeta ? (hdrAtlasMeta.frames - 1) : 19;
+  const maxFi = hdrAtlasMeta ? (hdrAtlasMeta.frames - 1) : 15;
+  if (curtainState === 'pinned') return;
   if (curtainState === 'idle') {
     const pinned = curtainPinnedClosed ? 1 : 0;
     curtainClose = pinned; curtainSwap = 0;
@@ -1135,17 +1240,18 @@ function updateCurtain(nowMs) {
     if (k >= 1) { curtainState = 'switching'; curtainT0 = nowMs; }
   } else if (curtainState === 'switching') {
     const target = queuedTod || TOD_ORDER[(TOD_ORDER.indexOf(curTod) + 1) % TOD_ORDER.length];
-    const ready = !hdrActive || (hdrPassCache.has(`envA_open_${target}`) && hdrPassCache.has(`envA_closed_${target}`) && (!hdrAtlasMeta || hasAtlasFor(target)));
+    const ready = !hdrActive || (hdrPassCache.has(`envA_open_${target}`) && hdrPassCache.has(closedKey(target)) && (!hdrAtlasMeta || hasAtlasFor(target)));
     curtainClose = 1;
-    const settleC = REDUCED ? 0 : Math.abs(Math.exp(-el * 7.5) * Math.sin(el * 15.0)) * 0.55;
+    const settleC = REDUCED ? 0 : Math.abs(Math.exp(-el * 7.5) * Math.sin(el * 15.0)) * 0.45;
     curtainFrame = hasAtlasFor(curTod) ? (maxFi - settleC) : -1;
     roomMat.uniforms.uCFrame.value = curtainFrame;
     roomMat.uniforms.uClosed.value = 1;
     beamMat.uniforms.uStrength.value = 0; dustMat.uniforms.uOpacity.value = 0.15;
     if (ready) {
       if (hdrActive) {
-        roomMat.uniforms.tA.value = hdrPassCache.get(`envA_closed_${target}`);
-        if (hasAtlasFor(target)) roomMat.uniforms.tCEnvTo.value = hdrPassCache.get(`curtain_atlas_${target}`);
+        if (hdrUseRatio) roomMat.uniforms.tB.value = hdrPassCache.get(`envA_open_${target}`);
+        else roomMat.uniforms.tA.value = hdrPassCache.get(`envA_closed_${target}`);
+        if (hasAtlasFor(target)) roomMat.uniforms.tCEnvTo.value = hdrPassCache.get(atlasKey(target));
       }
       const sk = Math.min(1, el / swapDur);
       curtainSwap = sk * sk * (3 - 2 * sk);
@@ -1232,7 +1338,7 @@ let artIdx = -1, lbPrevFocus = null;
 function openArt(i) {
   if (!lb.classList.contains('on')) lbPrevFocus = document.activeElement;
   artIdx = (i + ART.length) % ART.length; const a = ART[artIdx];
-  lbImg.src = `/room/art/${a.src}.jpg`; lbImg.alt = a.t; lbT.textContent = a.t; lbD.textContent = a.d;
+  lbImg.src = `/room/art/${a.src}.webp`; lbImg.alt = a.t; lbT.textContent = a.t; lbD.textContent = a.d;
   lb.classList.add('on'); setHover(null); seen('lightbox');
   requestAnimationFrame(() => document.getElementById('lb-x').focus({ preventScroll: true }));
 }
@@ -1391,6 +1497,13 @@ function enter(fast, target) {
     return;
   }
   if (zoomed) { ensureIframe(target); return; }
+  // Ensure tB is restored to CamB close-up before zooming if user clicked monitor mid-curtain-switch.
+  if (curtainState === 'switching') {
+    const swTarget = queuedTod || curTod;
+    queuedTod = null; curtainSwap = 0; roomMat.uniforms.uCSwap.value = 0;
+    curtainState = 'idle'; curtainFrame = -1; roomMat.uniforms.uCFrame.value = -1;
+    applyTodVisuals(swTarget);
+  }
   closeLane(); closeArt(); setHover(null);
   saver = false; saverMode = 'off'; scrDirty = true;
   if (fast) { bootT = Math.max(bootT, 3.45); power = 1; }
@@ -1505,7 +1618,35 @@ window.__kzRoom = {
   toggleFairy(force) { toggleFairy(force); },
   toggleLamp(force) { if (typeof force === 'boolean') { if ((lampTarget > 0.5) !== force) toggleLamp(); } else toggleLamp(); },
   setTodInstant(name) { const n = normTod(name); if (n) { queuedTod = null; curtainState = 'idle'; applyTodVisuals(n); kick(); } },
-  setClosed(v) { const c = v ? 1 : 0; curtainPinnedClosed = !!v; curtainState = 'idle'; curtainClose = c; roomMat.uniforms.uClosed.value = c; kick(); },
+  setClosed(v) {
+    const c = v ? 1 : 0; curtainPinnedClosed = !!v; curtainState = 'idle'; curtainClose = c; roomMat.uniforms.uClosed.value = c;
+    if (v) { ensureCurtainShared().then(() => { if (curtainPinnedClosed) kick(); }).catch(() => {}); ensureHdrTod(curTod, false).then(() => { if (curtainPinnedClosed) { bindHdrTod(curTod); kick(); } }).catch(() => {}); }
+    kick();
+  },
+  setCurtainProgress(k) {
+    // Test helper: deterministically park curtain at progress k in [0,1] (or -1 to return idle open).
+    if (k < 0) { curtainPinnedClosed = false; curtainState = 'idle'; curtainFrame = -1; curtainClose = 0; roomMat.uniforms.uCFrame.value = -1; roomMat.uniforms.uClosed.value = 0; kick(); return; }
+    const kc = Math.max(0, Math.min(1, k));
+    const applyK = () => {
+      if (curtainState !== 'pinned') return;
+      const e = kc * kc * (3 - 2 * kc);
+      const lc = 1 - Math.pow(Math.max(0, 1 - e), 1.35);
+      const maxFi = hdrAtlasMeta ? (hdrAtlasMeta.frames - 1) : 15;
+      curtainPinnedClosed = kc >= 0.999; curtainClose = e;
+      curtainFrame = hasAtlasFor(curTod) ? kc * maxFi : -1;
+      roomMat.uniforms.uCFrame.value = curtainFrame;
+      roomMat.uniforms.uCSwap.value = 0;
+      roomMat.uniforms.uClosed.value = lc;
+      beamMat.uniforms.uStrength.value = TOD_META[curTod].beam * (1 - lc);
+      dustMat.uniforms.uOpacity.value = 1 - lc * 0.85;
+      kick();
+    };
+    curtainState = 'pinned';
+    applyK();
+    if (!hasAtlasFor(curTod)) {
+      Promise.all([ensureCurtainShared(), ensureHdrTod(curTod, false)]).then(() => { bindHdrTod(curTod); applyK(); }).catch(() => {});
+    }
+  },
   cycleTod() { cycleTod(); },
   setTod(name) { setTodWithCurtain(name); },
   get eggs() { return { found: EGG_KEYS().filter((k) => eggs.has(k)).length, total: EGG_KEYS().length, keys: [...eggs] }; },

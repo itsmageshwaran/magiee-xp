@@ -4,3 +4,11 @@ node_modules
 dev
 *.md
 .claude
+room/push-*.mp4
+room/proj*.jpg
+room/env/curtain_atlas_*.jpg
+room/env/envA_closed_*.jpg
+room/env/*.jpg
+room/art/*.jpg
+room/poster.jpg
+room/desktop.jpg
