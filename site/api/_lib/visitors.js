@@ -8,18 +8,18 @@ export const EMPTY_VISITS = { visits: [] };
 
 export const LIMITS = {
   company: 40, note: 26, slugBase: 24, links: 300,
-  gbName: 40, gbFrom: 60, gbMsg: 240, gbEntries: 500, gbPublic: 100,
-  visits: 1500, visitApps: 20,
+  gbName: 40, gbFrom: 60, gbMsg: 240, gbEntries: 500, gbPendingMax: 150, gbPublic: 100,
+  visits: 1500, visitApps: 20, visitTtlDays: 90,
 };
 
 /** Where a recruiter link can land first ('' = just the desktop). `project:<id>` is checked against the site. */
 export const OPEN_TARGETS = ['', 'resume', 'projects', 'contact', 'about', 'music', 'guestbook'];
 
-/** Things a visit may report having opened. */
+/** Things a visit may report having opened (includes all 7 games — BUG-02). */
 const APP_IDS = new Set([
   'about', 'resume', 'projects', 'browser', 'media', 'contact', 'music', 'notepad', 'recycle', 'paint',
-  'mines', 'solitaire', 'pinball', 'guestbook', 'games', 'welcome', 'display',
-  'lightbox', 'fastlane', 'cv-download',
+  'mines', 'solitaire', 'pinball', 'snake', 'inbox', 'reversi', 'typer',
+  'guestbook', 'games', 'welcome', 'display', 'lightbox', 'fastlane', 'cv-download',
 ]);
 const PROJECT_RE = /^project:[a-z0-9][a-z0-9-]{0,59}$/;
 export const isAppId = (v) => typeof v === 'string' && (APP_IDS.has(v) || PROJECT_RE.test(v));
@@ -57,10 +57,12 @@ export function defaultNote(company) {
   return 'hi there :)';
 }
 
-/** Stable, non-reversible stand-in for the visitor's IP address. The address itself is never stored. */
+/** Stable, non-reversible stand-in for the visitor's IP address rotated daily (SEC-M2/M5). */
 export function ipHash(req) {
-  const key = process.env.SESSION_SECRET || process.env.BLOB_READ_WRITE_TOKEN || 'kayzee-xp';
-  return createHmac('sha256', key).update('ip:' + clientIp(req)).digest('hex').slice(0, 16);
+  const key = process.env.SESSION_SECRET || process.env.BLOB_READ_WRITE_TOKEN;
+  if (!key) return 'unconfigured';
+  const dayBucket = new Date().toISOString().slice(0, 10);
+  return createHmac('sha256', key).update(`ip:${dayBucket}:${clientIp(req)}`).digest('hex').slice(0, 16);
 }
 
 /** Public shape of a guestbook entry (no ipHash, no moderation state). */

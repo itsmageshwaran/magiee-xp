@@ -44,17 +44,31 @@ export function youtubeId(url) {
   return id && /^[\w-]{6,20}$/.test(id) ? id : null;
 }
 
-/** Vimeo video id (+ optional private hash) from a Vimeo URL, or null. */
+/** Return a safe http(s) URL OR a safe root-relative asset path (e.g. /data/covers/x.jpg). */
+export function normalizeAssetUrl(input) {
+  const s = String(input ?? '').trim();
+  if (!s) return '';
+  if (s.startsWith('/') && !s.startsWith('//')) {
+    if (/[\u0000-\u001F\u007F\\]/.test(s)) return '';
+    const segs = s.split('?')[0].split('#')[0].split('/');
+    if (segs.includes('..')) return '';
+    return s;
+  }
+  return normalizeUrl(s);
+}
+
+/** Vimeo video id (+ optional private hex hash) from a Vimeo URL, or null. */
 export function vimeoId(url) {
   let u; try { u = new URL(url); } catch { return null; }
   const h = u.hostname.replace(/^www\./, '');
+  const cleanHash = (v) => (v && /^[0-9a-f]{4,32}$/i.test(v) ? v : '');
   if (h === 'player.vimeo.com') {
     const m = u.pathname.match(/^\/video\/(\d+)/);
-    return m ? { id: m[1], hash: u.searchParams.get('h') || '' } : null;
+    return m ? { id: m[1], hash: cleanHash(u.searchParams.get('h') || '') } : null;
   }
   if (h === 'vimeo.com') {
     const m = u.pathname.match(/^\/(?:channels\/[^/]+\/|groups\/[^/]+\/videos\/)?(\d+)(?:\/([0-9a-f]+))?/);
-    return m ? { id: m[1], hash: m[2] || u.searchParams.get('h') || '' } : null;
+    return m ? { id: m[1], hash: cleanHash(m[2] || u.searchParams.get('h') || '') } : null;
   }
   return null;
 }
@@ -74,7 +88,7 @@ export function toEmbedUrl(input) {
     return `https://www.youtube.com/embed/${yt}` + (start > 0 ? `?start=${start}` : '');
   }
   const vm = vimeoId(url);
-  if (vm) return `https://player.vimeo.com/video/${vm.id}` + (vm.hash ? `?h=${vm.hash}` : '');
+  if (vm) return `https://player.vimeo.com/video/${vm.id}` + (vm.hash ? `?h=${encodeURIComponent(vm.hash)}` : '');
   return url;
 }
 

@@ -1,9 +1,10 @@
 // Media Player: plays video projects (YouTube / Vimeo embeds, direct video files, other embeds)
 // and shows picture projects in a zoomable viewer.
-import { h, setupRoot, menubar, toolbar, msgbox, iconSVG, embedSrc, detectType, visibleProjects } from './projects.kit.js';
+import { h, setupRoot, menubar, toolbar, msgbox, iconSVG, embedSrc, safeHref, detectType, visibleProjects } from './projects.kit.js';
 
 export function resolveMedia(rawUrl, mode) {
   const url = embedSrc(rawUrl);
+  if (!url) return { kind: 'frame', src: '' };
   if (mode === 'image') return { kind: 'image', src: url };
   let m = url.match(/(?:youtube(?:-nocookie)?\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/|v\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/);
   if (m) {
@@ -11,7 +12,7 @@ export function resolveMedia(rawUrl, mode) {
     return { kind: 'youtube', src: `https://www.youtube-nocookie.com/embed/${m[1]}?rel=0&modestbranding=1&playsinline=1${t ? '&start=' + t[1] : ''}` };
   }
   m = url.match(/vimeo\.com\/(?:video\/|channels\/[^/]+\/|groups\/[^/]+\/videos\/)?(\d+)(?:\/([0-9a-f]+))?/);
-  if (m) return { kind: 'vimeo', src: `https://player.vimeo.com/video/${m[1]}?dnt=1${m[2] ? '&h=' + m[2] : ''}` };
+  if (m) return { kind: 'vimeo', src: `https://player.vimeo.com/video/${m[1]}?dnt=1${m[2] ? '&h=' + encodeURIComponent(m[2]) : ''}` };
   if (/\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i.test(url)) return { kind: 'file', src: url };
   if (/\.(png|jpe?g|gif|webp|avif|svg)(\?|#|$)/i.test(url)) return { kind: 'image', src: url };
   return { kind: 'frame', src: url };
@@ -61,7 +62,7 @@ export default {
         { label: '&Mute', checked: () => !!(video && video.muted), disabled: () => !video, action: () => mute() },
       ] },
       { label: '&Help', items: [
-        { label: '&About Media Player', action: () => msgbox(root, { title: 'About Media Player', icon: 'info32', text: 'Media Player, version 1.0\n\nPlays Kshitiz\'s video work and shows his pictures.' }) },
+        { label: '&About Media Player', action: () => msgbox(root, { title: 'About Media Player', icon: 'info32', text: 'Media Player, version 1.0\n\nPlays video demos and shows project images for Magesh XP.' }) },
       ] },
     ], { logo: false });
 
@@ -124,7 +125,10 @@ export default {
       const many = list.length > 1;
       [bPrev, bNext, ptools.btns.prev, ptools.btns.next].forEach((b) => { b.disabled = !many; });
 
-      if (isPic) {
+      if (!item.src) {
+        stage.append(errorEl('Media Player has no valid http(s) media link for this item.'));
+        lcdSet('Ready', '');
+      } else if (isPic) {
         img = h('img', { class: 'mp-img', src: item.src, alt: item.title || 'Picture', draggable: 'false' });
         const holder = h('div', { class: 'mp-imgwrap' }, img);
         stage.append(holder);
@@ -287,7 +291,7 @@ export default {
     function itemFor(p, mode) {
       const t = mode || (detectType(p) === 'image' ? 'image' : undefined);
       const r = resolveMedia(p.url, t);
-      return { ...r, id: p.id, title: p.title, sub: [p.category, p.year].filter(Boolean).join(' · '), poster: r.kind === 'file' ? (p.cover || '') : '' };
+      return { ...r, id: p.id, title: p.title, sub: [p.category, p.year].filter(Boolean).join(' · '), poster: r.kind === 'file' ? safeHref(p.cover, true) : '' };
     }
     function step(d) {
       if (list.length < 2 || !current) return;

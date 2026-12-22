@@ -1,5 +1,5 @@
-// About Me: who Kshitiz is, at a glance, for recruiters.
-import { h, setupRoot, iconSVG } from './projects.kit.js';
+// About Me: who Mageshwaran T is, at a glance, for recruiters.
+import { h, setupRoot, iconSVG, safeHref } from './projects.kit.js';
 import resume from '../lib/resume-data.js';
 
 // Original voxel portrait: a photographer holding a camera up to his face.
@@ -37,7 +37,7 @@ export function drawPortrait(px = 96) {
   c.width = px * dpr; c.height = px * dpr;
   c.style.width = px + 'px'; c.style.height = px + 'px';
   c.setAttribute('role', 'img');
-  c.setAttribute('aria-label', 'Voxel portrait of Kshitiz holding a camera');
+  c.setAttribute('aria-label', 'Voxel portrait placeholder for Mageshwaran T');
   const g = c.getContext('2d');
   g.scale(dpr, dpr);
   // sky + hill backdrop
@@ -71,20 +71,17 @@ export function drawPortrait(px = 96) {
 
 // small original badge icons for highlight cards
 const BADGES = {
-  su: `<svg viewBox="0 0 32 32" width="32" height="32"><defs><linearGradient id="kxab1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7db8ff"/><stop offset="1" stop-color="#1f5fd0"/></linearGradient></defs>
+  council: `<svg viewBox="0 0 32 32" width="32" height="32"><defs><linearGradient id="kxab1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7db8ff"/><stop offset="1" stop-color="#1f5fd0"/></linearGradient></defs>
     <rect x="3" y="20" width="26" height="9" rx="1.5" fill="url(#kxab1)" stroke="#16449a"/><rect x="9" y="14" width="14" height="7" rx="1" fill="#e9eef8" stroke="#6d7a8f"/>
     <circle cx="16" cy="8" r="4.2" fill="#c58656" stroke="#7a4a26"/><path d="M11.6 7.2c.4-3 2.4-4 4.6-4s4 1.2 4.2 3.8c-2.4-1.2-5.6-1.2-8.8.2z" fill="#2a211c"/>
     <path d="M12 23.5h8" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>`,
-  canopy: `<svg viewBox="0 0 32 32" width="32" height="32"><defs><linearGradient id="kxab2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#d9d4c8"/></linearGradient></defs>
-    <path d="M7 12h16l-2 15.4c-.1.9-.9 1.6-1.8 1.6h-8.4c-.9 0-1.7-.7-1.8-1.6z" fill="url(#kxab2)" stroke="#6d6556"/>
-    <path d="M8.2 17.5h13.6l-.6 4.6H8.8z" fill="#3c9d2c"/><path d="M23 15h2.4a3 3 0 0 1 0 6H22.4" fill="none" stroke="#6d6556" stroke-width="1.6"/>
-    <rect x="6" y="9.6" width="18" height="3" rx="1" fill="#7b4a2a" stroke="#4d2c16"/>
-    <path d="M12 7c0-2 2-2 2-4M16.5 7c0-2 2-2 2-4" stroke="#9aa3b3" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg>`,
-  sharpz: `<svg viewBox="0 0 32 32" width="32" height="32">
-    <circle cx="9.5" cy="23" r="4.2" fill="none" stroke="#c2340f" stroke-width="2.4"/><circle cx="22.5" cy="23" r="4.2" fill="none" stroke="#c2340f" stroke-width="2.4"/>
-    <path d="M12 20.2L24.5 3.5M20 20.2L7.5 3.5" stroke="#7d8696" stroke-width="2.6" stroke-linecap="round"/>
-    <path d="M12 20.2L24.5 3.5" stroke="#d9dee7" stroke-width="1" stroke-linecap="round"/><circle cx="16" cy="15" r="1.4" fill="#4a505c"/></svg>`,
-  research: `<svg viewBox="0 0 32 32" width="32" height="32"><defs><linearGradient id="kxab3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#e4e8ef"/></linearGradient></defs>
+  hackathon: `<svg viewBox="0 0 32 32" width="32" height="32"><defs><linearGradient id="kxab2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe57f"/><stop offset="1" stop-color="#d98b00"/></linearGradient></defs>
+    <path d="M9 5h14v8a7 7 0 0 1-14 0z" fill="url(#kxab2)" stroke="#8a5a00"/><path d="M9 8H5a3 3 0 0 0 4 4M23 8h4a3 3 0 0 1-4 4" fill="none" stroke="#8a5a00" stroke-width="1.6"/>
+    <path d="M16 20v5M11 25h10v3H11z" fill="#8a5a00" stroke="#5c3a00"/></svg>`,
+  leetcode: `<svg viewBox="0 0 32 32" width="32" height="32">
+    <rect x="3" y="5" width="26" height="22" rx="3" fill="#1e2a47" stroke="#0f172a"/>
+    <path d="M11 11l-4 5 4 5M21 11l4 5-4 5M17.5 10l-3 12" fill="none" stroke="#7db8ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  repos: `<svg viewBox="0 0 32 32" width="32" height="32"><defs><linearGradient id="kxab3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#e4e8ef"/></linearGradient></defs>
     <rect x="3" y="4" width="26" height="17" rx="1" fill="url(#kxab3)" stroke="#5b616c"/><rect x="2" y="3" width="28" height="2.4" rx="1" fill="#8a919e"/>
     <rect x="7" y="13" width="3.4" height="5" fill="#2f9be0"/><rect x="12.4" y="10" width="3.4" height="8" fill="#3caa3c"/><rect x="17.8" y="7.4" width="3.4" height="10.6" fill="#f7c21e"/>
     <path d="M16 21v6M11 29l5-2.4 5 2.4" stroke="#5b616c" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>`,
@@ -116,12 +113,15 @@ export default {
     const btnProjects = h('button', { class: 'xp-btn', type: 'button' }, h('span', { html: iconSVG('folder', 16) }), 'View My Projects');
     const btnContact = h('button', { class: 'xp-btn', type: 'button' }, h('span', { html: iconSVG('mail', 16) }), 'Contact Me');
     const btnLinked = h('button', { class: 'xp-btn', type: 'button', hidden: true }, h('span', { html: iconSVG('linkedin', 16) }), 'LinkedIn');
+    const btnGitHub = h('button', { class: 'xp-btn', type: 'button', hidden: true }, h('span', { html: iconSVG('globe', 16) }), 'GitHub');
     btnResume.addEventListener('click', () => ctx.openApp('resume'));
     btnProjects.addEventListener('click', () => ctx.openApp('projects'));
     btnContact.addEventListener('click', () => ctx.openApp('contact'));
 
     const avatar = h('div', { class: 'ab-avatar' });
-    avatar.append(drawPortrait(96));
+    const photo = h('img', { class: 'ab-photo', src: '/data/avatar.jpg', alt: resume.name });
+    photo.addEventListener('error', () => { avatar.textContent = ''; avatar.append(drawPortrait(96)); }, { once: true });
+    avatar.append(photo);
 
     root.append(
       h('div', { class: 'ab-scroll' },
@@ -131,8 +131,9 @@ export default {
         h('div', { class: 'ab-body' },
           h('section', { class: 'ab-sec' }, h('h2', { text: 'About me' }), bioEl),
           h('section', { class: 'ab-sec' }, h('h2', { text: 'Highlights' }), h('div', { class: 'ab-cards' }, cards)),
-          h('section', { class: 'ab-sec' }, h('h2', { text: 'Skills' }), h('ul', { class: 'ab-chips' }, chips)))),
-      h('footer', { class: 'ab-actions' }, btnResume, btnProjects, btnContact, btnLinked));
+          h('section', { class: 'ab-sec' }, h('h2', { text: 'Skills' }), h('ul', { class: 'ab-chips' }, chips)),
+          h('p', { class: 'ab-credit', text: 'Original retro 3D room & desktop experience created by Kshitiz Mittal (Kayzee XP), reused with permission.' }))),
+      h('footer', { class: 'ab-actions' }, btnResume, btnProjects, btnContact, btnGitHub, btnLinked));
 
     let alive = true;
     ctx.site.then((site) => {
@@ -143,9 +144,15 @@ export default {
       if (s.role) roleEl.textContent = s.role;
       if (s.location) locEl.lastChild.textContent = s.location;
       if (s.about) bioEl.textContent = s.about;
-      if (s.linkedin) {
+      const li = safeHref(s.linkedin, false);
+      if (li) {
         btnLinked.hidden = false;
-        btnLinked.addEventListener('click', () => window.open(s.linkedin, '_blank', 'noopener'));
+        btnLinked.addEventListener('click', () => window.open(li, '_blank', 'noopener'));
+      }
+      const gh = safeHref(s.github, false);
+      if (gh) {
+        btnGitHub.hidden = false;
+        btnGitHub.addEventListener('click', () => window.open(gh, '_blank', 'noopener'));
       }
     }).catch(() => {});
 

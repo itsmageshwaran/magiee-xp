@@ -640,12 +640,14 @@ export default {
     function showCard() {
       if (state === 'play') return closeModal();
       const b = lsGet(LS_BEST, {});
+      const safeInt = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0; };
+      const bScore = safeInt(b && b.score), bWpm = safeInt(b && b.wpm), bSprint = safeInt(b && b.sprint);
       if (state === 'ready') {
         dialog('ready', 'Headline Rush', `
           <div class="ty-front"><div class="ty-front-h">Headline Rush</div><div class="ty-front-s">${modeName()}</div></div>
           <p>Copy is coming down the wire. Type a slip's first letter to lock on, then finish the word to file it before it reaches the red deadline line.</p>
           <p class="ty-dim">${mode === 'sprint' ? 'File as many slips as you can in one minute. The clock starts on your first key.' : 'Three slips past the deadline and the edition is missed.'}</p>
-          <p class="ty-dim">Best so far: <b>${b.score || 0}</b> pts · <b>${b.wpm || 0}</b> WPM${b.sprint ? ` · <b>${b.sprint}</b> slips in a sprint` : ''}</p>`,
+          <p class="ty-dim">Best so far: <b>${bScore}</b> pts · <b>${bWpm}</b> WPM${bSprint ? ` · <b>${bSprint}</b> slips in a sprint` : ''}</p>`,
         [[mobile ? 'Start' : 'Start (Enter)', start], ['How to play', () => action('howto')]]);
       } else if (state === 'paused') {
         dialog('paused', 'Paused', `
@@ -665,7 +667,7 @@ export default {
             <tr><td>Accuracy</td><td>${r.acc}%</td></tr>
             ${sprint ? `<tr><td>Score</td><td>${score}</td></tr>` : `<tr><td>Slips filed</td><td>${filed}</td></tr><tr><td>Level reached</td><td>${level}</td></tr>`}
             <tr><td>Longest streak</td><td>${bestStreak}</td></tr>
-            <tr><td>Best ${sprint ? 'speed' : 'score'}</td><td>${sprint ? (b.wpm || 0) + ' WPM' : (b.score || 0) + ' pts'}${nb(sprint ? r.fresh.wpm : r.fresh.score)}</td></tr>
+            <tr><td>Best ${sprint ? 'speed' : 'score'}</td><td>${sprint ? bWpm + ' WPM' : bScore + ' pts'}${nb(sprint ? r.fresh.wpm : r.fresh.score)}</td></tr>
           </table>`,
         [[mobile ? 'Play again' : 'Play again (Enter)', () => newGame(true)], ['Best scores', () => action('best')]]);
       }
@@ -676,10 +678,12 @@ export default {
     }
     function showBest() {
       const b = lsGet(LS_BEST, {});
+      const safeInt = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0; };
+      const bScore = safeInt(b && b.score), bWpm = safeInt(b && b.wpm), bSprint = safeInt(b && b.sprint);
       info('Best scores', `<table class="ty-tbl">
-        <tr><td>Best score (deadline mode)</td><td>${b.score ? b.score + ' pts' : '—'}</td></tr>
-        <tr><td>Best speed</td><td>${b.wpm ? b.wpm + ' WPM' : '—'}</td></tr>
-        <tr><td>Most slips in a sprint</td><td>${b.sprint || '—'}</td></tr></table>`,
+        <tr><td>Best score (deadline mode)</td><td>${bScore ? bScore + ' pts' : '—'}</td></tr>
+        <tr><td>Best speed</td><td>${bWpm ? bWpm + ' WPM' : '—'}</td></tr>
+        <tr><td>Most slips in a sprint</td><td>${bSprint || '—'}</td></tr></table>`,
       [['Reset', () => { lsSet(LS_BEST, {}); status(); showBest(); }]]);
     }
     function setMode(m) {
@@ -704,7 +708,7 @@ export default {
           <li><b>60-second sprint</b> (Game menu): file as many slips as you can in a minute, then get your words per minute and accuracy.</li>
           <li><b>Esc</b> pauses when no slip is locked, <b>F2</b> starts a new edition.${mobile ? ' On a phone, tap the wire to bring the keyboard back.' : ''}</li>
         </ul>`);
-      else if (a === 'about') info('About Headline Rush', `<p><b>Headline Rush</b> for Kayzee XP.</p><p>A newsroom typing game. The art, the word list and the code are all original.</p>`);
+      else if (a === 'about') info('About Headline Rush', `<p><b>Headline Rush</b> for Magesh XP.</p><p>A newsroom typing game. The art, the word list and the code are all original.</p>`);
     }
 
     // ---------------------------------------------------------------- menus

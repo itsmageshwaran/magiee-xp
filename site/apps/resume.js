@@ -1,17 +1,18 @@
 // My Resume: a document viewer showing the CV as a styled A4 page (built from lib/resume-data.js).
-import { h, setupRoot, menubar, toolbar, statusbar, msgbox, esc } from './projects.kit.js';
+import { h, setupRoot, menubar, toolbar, statusbar, msgbox, esc, safeHref } from './projects.kit.js';
 import resume from '../lib/resume-data.js';
 
 const PAGE_W = 794, PAGE_H = 1123; // A4 @ 96 dpi
 const PAD = 22;                     // grey margin around pages (CSS px, unscaled)
 const ZOOMS = [0.5, 0.67, 0.75, 0.9, 1, 1.25, 1.5, 2];
 const CSS_URL = new URL('./resume.css', import.meta.url).href;
-const PDF_URL = new URL('../data/Kshitiz_Mittal_CV.pdf', import.meta.url).href;   // the two-page PDF, unless the admin page names another
+const PDF_URL = new URL('../data/Mageshwaran_T_Resume.pdf', import.meta.url).href;
 
 const ICON = {
   pin: '<svg viewBox="0 0 12 12" width="10" height="10"><path d="M6 11.4S1.8 7.2 1.8 4.6a4.2 4.2 0 0 1 8.4 0C10.2 7.2 6 11.4 6 11.4z" fill="#2457c9"/><circle cx="6" cy="4.6" r="1.5" fill="#fff"/></svg>',
   mail: '<svg viewBox="0 0 12 12" width="10" height="10"><rect x=".8" y="2.2" width="10.4" height="7.6" rx="1" fill="#2457c9"/><path d="M1.4 3l4.6 3.6L10.6 3" fill="none" stroke="#fff" stroke-width="1"/></svg>',
   web: '<svg viewBox="0 0 12 12" width="10" height="10"><rect x=".6" y=".6" width="10.8" height="10.8" rx="2" fill="#2457c9"/><path d="M3.2 5v3.6M3.2 3.4v.1M5.2 8.6V5m0 1.6c0-1 .7-1.6 1.6-1.6s1.4.6 1.4 1.6v2" stroke="#fff" stroke-width="1.2" fill="none" stroke-linecap="round"/></svg>',
+  code: '<svg viewBox="0 0 12 12" width="10" height="10"><rect x=".6" y=".6" width="10.8" height="10.8" rx="2" fill="#2457c9"/><path d="M4.2 3.8L2.2 6l2 2.2M7.8 3.8L9.8 6l-2 2.2M6.7 3.2L5.3 8.8" stroke="#fff" stroke-width="1.1" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 
 function bullets(list) {
@@ -38,21 +39,24 @@ function prettyUrl(u) { return String(u || '').replace(/^https?:\/\/(www\.)?/, '
 export function buildPages(host, settings, opts = {}) {
   host.textContent = '';
   const email = settings.contactEmail || '';
-  const linkedin = settings.linkedin || '';
+  const linkedin = safeHref(settings.linkedin, false);
+  const github = safeHref(settings.github, false);
   const name = settings.displayName || resume.name;
 
-  // ---- blocks, in the order a recruiter reads: who, the numbers, the work, then the detail
+  // ---- blocks, in the order a recruiter reads: who, the numbers, education/experience, projects, skills, credentials
   const blocks = [];
   const block = (...kids) => { blocks.push(h('div', { class: 'rs-block' }, ...kids)); };
   const section = (title, list) => (list || []).forEach((e, i) => block(i === 0 ? head(title) : null, entry(e)));
   block(head('Profile'), h('p', { class: 'rs-summary', text: resume.summary }),
     h('div', { class: 'rs-stats' }, (resume.stats || []).map((s) => h('div', { class: 'rs-stat' }, h('strong', { text: s.n }), h('span', { text: s.l })))));
-  section('Experience', resume.experience);
-  section('Brands I co-founded', resume.ventures);
-  section('Campaigns and freelance work', resume.projects);
+  if (resume.education && resume.education.length) section('Education', resume.education);
+  if (resume.experience && resume.experience.length) section('Experience & Simulations', resume.experience);
+  if (resume.ventures && resume.ventures.length) section('Ventures', resume.ventures);
+  if (resume.projects && resume.projects.length) section('Selected Engineering Projects', resume.projects);
   if (resume.earlier && resume.earlier.length) block(h('p', { class: 'rs-earlier' }, h('b', { text: 'Earlier roles: ' }), resume.earlier.join('  ·  ')));
-  section('Education', resume.education);
-  block(head('Skills'), h('dl', { class: 'rs-skills' }, resume.skills.flatMap((g) => [h('dt', { text: g.label }), h('dd', { text: g.items.join(' · ') })])));
+  block(head('Technical Skills'), h('dl', { class: 'rs-skills' }, resume.skills.flatMap((g) => [h('dt', { text: g.label }), h('dd', { text: g.items.join(' · ') })])));
+  if (resume.certifications && resume.certifications.length) block(head('Certifications'), bullets(resume.certifications));
+  if (resume.achievements && resume.achievements.length) block(head('Leadership & Achievements'), bullets(resume.achievements));
 
   // ---- pages
   const pages = [];
@@ -66,6 +70,7 @@ export function buildPages(host, settings, opts = {}) {
         h('div', { class: 'rs-contacts' },
           h('span', { class: 'rs-contact' }, h('span', { html: ICON.pin }), h('span', { text: settings.location || resume.location })),
           email ? h('span', { class: 'rs-contact' }, h('span', { html: ICON.mail }), h('a', { href: 'mailto:' + email, text: email })) : null,
+          github ? h('span', { class: 'rs-contact' }, h('span', { html: ICON.code }), h('a', { href: github, target: '_blank', rel: 'noopener', text: prettyUrl(github) })) : null,
           linkedin ? h('span', { class: 'rs-contact' }, h('span', { html: ICON.web }), h('a', { href: linkedin, target: '_blank', rel: 'noopener', text: prettyUrl(linkedin) })) : null))
       : h('header', { class: 'rs-header rs-header-cont' },
         h('span', { class: 'rs-name-sm', text: name }), h('span', { class: 'rs-pageno', text: 'Page ' + n }));
@@ -116,7 +121,7 @@ export default {
         { label: '&Actual Size', checked: () => !fit && Math.abs(zoom - 1) < 0.01, action: () => setZoom(1) },
       ] },
       { label: '&Help', items: [
-        { label: '&About My Resume', action: () => msgbox(root, { title: 'About My Resume', icon: 'info32', text: 'My Resume, version 1.0\n\nA page viewer for Kshitiz Mittal\'s CV.\nClick the page to zoom, then drag to look around.' }) },
+        { label: '&About My Resume', action: () => msgbox(root, { title: 'About My Resume', icon: 'info32', text: 'My Resume, version 1.0\n\nA page viewer for Mageshwaran T\'s CV.\nClick the page to zoom, then drag to look around.' }) },
       ] },
     ]);
     const tools = toolbar([
@@ -233,10 +238,10 @@ export default {
 
     // ---- actions
     function save() {
-      const url = settings.resumePdfUrl || PDF_URL;
-      const a = h('a', { href: url, download: 'Kshitiz_Mittal_CV.pdf', target: '_blank', rel: 'noopener', style: { display: 'none' } });
+      const url = safeHref(settings.resumePdfUrl, true) || PDF_URL;
+      const a = h('a', { href: url, download: 'Mageshwaran_T_Resume.pdf', target: '_blank', rel: 'noopener', style: { display: 'none' } });
       document.body.append(a); a.click(); a.remove();
-      status.set(0, 'Downloading Kshitiz_Mittal_CV.pdf');
+      status.set(0, 'Downloading Mageshwaran_T_Resume.pdf');
     }
     function print() {
       if (!pages.length) return;

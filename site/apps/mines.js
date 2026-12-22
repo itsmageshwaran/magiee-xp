@@ -518,7 +518,7 @@ export default {
         <li><b>Right-click</b> to plant a flag (again for <b>?</b>, again to clear).</li>
         <li><b>Both buttons</b>, <b>middle-click</b>, or a click on a number whose flags are all placed digs the neighbours.</li>
         <li>On touch: <b>tap</b> to dig, <b>long-press</b> to flag.</li></ul>`);
-      else if (a === 'about') dialog('About Mines', `<p><b>Mines</b> for Kayzee XP.</p><p>Original art and code. A fan homage to the classic grid puzzle; not affiliated with any operating-system vendor.</p>`);
+      else if (a === 'about') dialog('About Mines', `<p><b>Mines</b> for Magesh XP.</p><p>Original art and code. A fan homage to the classic grid puzzle; not affiliated with any operating-system vendor.</p>`);
     }
     function dialog(title, html, buttons = [['OK', () => true]]) {
       modal.innerHTML = `<div class="mn-dlg" role="dialog" aria-label="${title}"><div class="mn-dlg-t">${title}</div><div class="mn-dlg-b">${html}</div><div class="mn-dlg-f"></div></div>`;
@@ -533,16 +533,20 @@ export default {
     }
     function showBest(isNew) {
       const best = lsGet(LS_BEST, {});
-      const row = (k) => `<tr><td>${LEVELS[k].label}</td><td class="t">${best[k] ? best[k] + ' s' : '—'}</td></tr>`;
-      dialog('Best Times', `${isNew ? `<p class="mn-new">☀ New best time on ${LEVELS[level].label}: <b>${elapsed} s</b></p>` : ''}
+      const safeNum = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0; };
+      const row = (k) => { const v = safeNum(best && best[k]); return `<tr><td>${LEVELS[k].label}</td><td class="t">${v ? v + ' s' : '—'}</td></tr>`; };
+      dialog('Best Times', `${isNew ? `<p class="mn-new">☀ New best time on ${LEVELS[level].label}: <b>${safeNum(elapsed)} s</b></p>` : ''}
         <table class="mn-best">${row('beginner')}${row('intermediate')}${row('expert')}</table>`,
       [['OK', () => true], ['Reset Scores', () => { lsSet(LS_BEST, {}); showBest(false); return false; }]]);
     }
     function showCustom() {
+      const cr = Math.max(5, Math.min(30, parseInt(custom.r, 10) || 9));
+      const cc = Math.max(5, Math.min(40, parseInt(custom.c, 10) || 9));
+      const cm = Math.max(1, Math.min(cr * cc - 1, parseInt(custom.m, 10) || 10));
       dialog('Custom Field', `<div class="mn-form">
-        <label>Height <input class="xp-input" type="number" name="r" min="5" max="30" value="${custom.r}"></label>
-        <label>Width <input class="xp-input" type="number" name="c" min="5" max="40" value="${custom.c}"></label>
-        <label>Moles <input class="xp-input" type="number" name="m" min="1" max="999" value="${custom.m}"></label></div>`,
+        <label>Height <input class="xp-input" type="number" name="r" min="5" max="30" value="${cr}"></label>
+        <label>Width <input class="xp-input" type="number" name="c" min="5" max="40" value="${cc}"></label>
+        <label>Moles <input class="xp-input" type="number" name="m" min="1" max="999" value="${cm}"></label></div>`,
       [['OK', () => {
         const v = (n) => parseInt(modal.querySelector(`[name="${n}"]`).value, 10);
         const r = Math.max(5, Math.min(30, v('r') || 9)), c = Math.max(5, Math.min(40, v('c') || 9));

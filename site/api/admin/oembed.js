@@ -7,34 +7,88 @@ import { requireAdmin } from '../_lib/auth.js';
 import { send, methodNotAllowed, query, fetchT, readCapped } from '../_lib/http.js';
 import { normalizeUrl, toEmbedUrl, detectType, providerName, youtubeId, vimeoId } from '../../admin/embed.js';
 
-const UA = 'Mozilla/5.0 (compatible; KayzeeXP-preview/1.0; +https://www.kayzee.xp)';
+const UA = 'Mozilla/5.0 (compatible; MageshXP-preview/1.0)';
+
+function ipv4Private(ip) {
+  const parts = ip.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+  const [a, b, c] = parts;
+  return a === 0 || a === 10 || a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 0 && (c === 0 || c === 2)) ||
+    (a === 192 && b === 168) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    (a === 198 && b === 51 && c === 100) ||
+    (a === 203 && b === 0 && c === 113) ||
+    a >= 224;
+}
+
+function expandIpv6(raw) {
+  let s = raw.toLowerCase().split('%')[0];
+  if (s.includes('.')) {
+    const last = s.lastIndexOf(':');
+    const tail = s.slice(last + 1).split('.').map(Number);
+    if (tail.length !== 4 || tail.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+    const h1 = ((tail[0] << 8) | tail[1]).toString(16);
+    const h2 = ((tail[2] << 8) | tail[3]).toString(16);
+    s = `${s.slice(0, last)}:${h1}:${h2}`;
+  }
+  const halves = s.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves[1] ? halves[1].split(':') : [];
+  const missing = 8 - left.length - right.length;
+  if ((halves.length === 1 && missing !== 0) || missing < 0) return null;
+  const groups = [...left, ...Array(missing).fill('0'), ...right];
+  if (groups.length !== 8) return null;
+  const nums = groups.map((g) => parseInt(g || '0', 16));
+  if (nums.some((n) => !Number.isInteger(n) || n < 0 || n > 0xffff)) return null;
+  return nums;
+}
 
 function privateIp(ip) {
-  if (isIP(ip) === 6) {
-    const v = ip.toLowerCase();
-    if (v === '::1' || v === '::' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe80')) return true;
-    const m = v.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    return m ? privateIp(m[1]) : false;
+  const kind = isIP(ip);
+  if (kind === 4) return ipv4Private(ip);
+  if (kind !== 6) return true;
+  const g = expandIpv6(ip);
+  if (!g) return true;
+  const allZero = g.slice(0, 7).every((x) => x === 0);
+  if (allZero && (g[7] === 0 || g[7] === 1)) return true; // :: and ::1
+  if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return true; // 100::/64 discard
+  if (g[0] === 0x0064 && g[1] === 0xff9b) return true; // NAT64 64:ff9b::/96 and local 64:ff9b:1::/48
+  if (g[0] === 0x2001 && (g[1] === 0x0000 || g[1] === 0x0db8)) return true; // Teredo & docs
+  if (g[0] === 0x2002) return true; // 6to4
+  if ((g[0] & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
+  if ((g[0] & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+  if ((g[0] & 0xffc0) === 0xfec0) return true; // fec0::/10 deprecated site-local
+  if ((g[0] & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+  // IPv4-mapped (::ffff:0:0/96) and deprecated IPv4-compatible (::/96)
+  if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && (g[5] === 0xffff || g[5] === 0)) {
+    const v4 = `${g[6] >> 8}.${g[6] & 0xff}.${g[7] >> 8}.${g[7] & 0xff}`;
+    return ipv4Private(v4);
   }
-  const [a, b] = ip.split('.').map(Number);
-  return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+  return false;
 }
 
 async function assertPublicHost(u) {
+  if (u.port && u.port !== '80' && u.port !== '443') throw new Error('blocked_host');
   const host = u.hostname.replace(/^\[|\]$/g, '');
   if (/^localhost$|\.localhost$|\.local$|\.internal$/i.test(host)) throw new Error('blocked_host');
   const addrs = isIP(host) ? [{ address: host }] : await lookup(host, { all: true });
   if (!addrs.length || addrs.some((a) => privateIp(a.address))) throw new Error('blocked_host');
 }
 
-/** GET with manual redirects (each hop checked against private networks). */
-async function safeGet(url, accept, maxHops = 4) {
+/** GET with manual redirects (each hop checked against private networks + total deadline). */
+async function safeGet(url, accept, maxHops = 4, deadline = Date.now() + 12_000) {
   let u = new URL(url);
   for (let hop = 0; hop <= maxHops; hop++) {
+    const left = deadline - Date.now();
+    if (left <= 0) throw new Error('timeout');
     if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('bad_protocol');
     await assertPublicHost(u);
-    const r = await fetchT(u.href, { redirect: 'manual', headers: { 'User-Agent': UA, Accept: accept, 'Accept-Language': 'en' } }, 5000);
+    const r = await fetchT(u.href, { redirect: 'manual', headers: { 'User-Agent': UA, Accept: accept, 'Accept-Language': 'en' } }, Math.min(5000, left));
     if (r.status >= 300 && r.status < 400 && r.headers.get('location')) {
       r.body?.cancel().catch(() => {});
       u = new URL(r.headers.get('location'), u);
@@ -89,7 +143,7 @@ export default async function handler(req, res) {
       if (j) { out.title = decode(j.title); out.thumbnail = j.thumbnail_url || `https://i.ytimg.com/vi/${yt}/hqdefault.jpg`; out.description = decode(j.author_name ? `by ${j.author_name}` : ''); }
       else out.thumbnail = `https://i.ytimg.com/vi/${yt}/hqdefault.jpg`;
     } else if (vm) {
-      const page = `https://vimeo.com/${vm.id}${vm.hash ? '/' + vm.hash : ''}`;
+      const page = `https://vimeo.com/${vm.id}${vm.hash ? '/' + encodeURIComponent(vm.hash) : ''}`;
       const j = await oembed(`https://vimeo.com/api/oembed.json?url=${encodeURIComponent(page)}`);
       if (j) { out.title = decode(j.title); out.thumbnail = j.thumbnail_url || ''; out.description = decode(j.description || '').slice(0, 300); }
     } else if (out.type === 'image') {

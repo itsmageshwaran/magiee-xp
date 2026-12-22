@@ -553,7 +553,18 @@ export default {
     const { g, ball, flL, flR, L } = sim;
 
     // ---------------------------------------------------------------- three.js scene
-    const renderer = new THREE.WebGLRenderer({ canvas: glc, antialias: true, powerPreference: 'high-performance' });
+    let renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas: glc, antialias: true, powerPreference: 'high-performance' });
+    } catch {
+      const msgEl = document.createElement('div');
+      msgEl.style.cssText = 'position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;color:#fff;background:#1b3b7a;font:12px Tahoma,sans-serif';
+      msgEl.textContent = 'WebGL is unavailable in this browser, so 3D Pinball could not start.';
+      view.appendChild(msgEl);
+      return { unmount() {}, onFocus() {}, onBlur() {} };
+    }
+    glc.addEventListener('webglcontextlost', (e) => { e.preventDefault(); setPaused(true); });
+    glc.addEventListener('webglcontextrestored', () => { renderOnce(); });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
@@ -881,7 +892,7 @@ export default {
       if (!focused || !modal.hidden) return;
       const c = e.code;
       if (c === 'F2') { e.preventDefault(); msg = null; setPaused(false); sim.startGame(); hint.classList.add('gone'); kick(); return; }
-      if (c === 'KeyP') { e.preventDefault(); if (g.state !== 'attract' && g.state !== 'over') setPaused(!paused); return; }
+      if (c === 'KeyP' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); if (g.state !== 'attract' && g.state !== 'over') setPaused(!paused); return; }
       if (keys.L.has(c) || keys.R.has(c) || keys.P.has(c) || c === 'Enter') {
         e.preventDefault();
         if (e.repeat) return;
@@ -926,7 +937,8 @@ export default {
       const p = ptrs.get(e.pointerId);
       if (!p) return;
       ptrs.delete(e.pointerId);
-      if (p.plunge) { g.pulling = true; sim.launch(); }
+      if (p.plunge && e.type === 'pointerup') { g.pulling = true; sim.launch(); }
+      else if (p.plunge) g.plunger = 0;
       holdSide();
     };
     glc.addEventListener('pointerup', ptrUp); glc.addEventListener('pointercancel', ptrUp);
@@ -953,14 +965,17 @@ export default {
         <tr><td>Right flipper</td><td><kbd>/</kbd> <kbd>Right Shift</kbd> <kbd>→</kbd></td></tr><tr><td>Plunger</td><td>hold <kbd>Space</kbd> or <kbd>↓</kbd>, release</td></tr>
         <tr><td>Pause</td><td><kbd>P</kbd></td></tr><tr><td>New game</td><td><kbd>F2</kbd></td></tr><tr><td>Touch</td><td>tap left / right half; swipe down to plunge</td></tr></table>
         <p>Drop all five <b>P-R-E-S-S</b> targets to raise the multiplier. Loop the left orbit for coverage; light it from an inlane for a super orbit.</p>`);
-      else if (a === 'about') dialog('About Pinball', `<p><b>Pinball: Press Run</b>, a PR-campaign table for Kayzee XP.</p><p>Original table, art and physics. A fan homage to classic desktop pinball; not affiliated with any operating-system vendor.</p>`);
+      else if (a === 'about') dialog('About Pinball', `<p><b>Pinball: Press Run</b>, a retro-campaign table for Magesh XP.</p><p>Original table, art and physics. A fan homage to classic desktop pinball; not affiliated with any operating-system vendor.</p>`);
     }
     function dialog(title, html) {
       setPaused(true);
       modal.innerHTML = `<div class="pb-dlg" role="dialog" aria-label="${title}"><div class="pb-dlg-t">${title}</div><div class="pb-dlg-b">${html}</div><div class="pb-dlg-f"><button type="button" class="pb-btn">OK</button></div></div>`;
       modal.querySelector('button').addEventListener('click', () => { modal.hidden = true; });
       modal.hidden = false;
+      modal.querySelector('button').focus({ preventScroll: true });
     }
+    modal.addEventListener('click', (e) => { if (e.target === modal) modal.hidden = true; });
+    modal.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); modal.hidden = true; } });
 
     // ---------------------------------------------------------------- resize & start
     const ro = new ResizeObserver(() => { fitCamera(); dmdSize(); renderOnce(); });

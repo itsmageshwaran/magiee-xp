@@ -5,50 +5,51 @@ const BMP_NOISE = 'BM6\u00a0\u00a0\u00a0\u00a06\u00a0\u00a0(\u00a0\u00a0\u00a0\u
 
 export const FILES = [
   {
-    name: 'cv_final_FINAL_v7.doc', icon: 'doc', type: 'Document', size: '48 KB', from: 'C:\\My Documents', deleted: '14/09/2026 23:58',
-    text: `cv_final_FINAL_v7.doc
-=====================
+    name: 'resume_final_FINAL_v7.pdf', icon: 'doc', type: 'Document', size: '48 KB', from: 'C:\\My Documents', deleted: '14/09/2026 23:58',
+    text: `resume_final_FINAL_v7.pdf
+=========================
 
 Version history (abridged)
 
-v1  Wrote a CV.
-v2  Moved my name two pixels to the left.
-v3  Replaced "hard-working" with "results-driven".
-v4  Replaced "results-driven" with "hard-working".
-v5  Exported it as cv_final.pdf
-v6  Found a typo in "attention to detial".
+v1  Wrote a resume.
+v2  Tweaked font margins by 0.5pt to fit on one page.
+v3  Replaced "built an app" with "engineered a service".
+v4  Replaced "engineered a service" with "built an app".
+v5  Exported it as resume_final.pdf
+v6  Found a typo in "microservices".
 v7  Final. Actually final. Final final.
 
 This one never got sent.
-The properly final version lives in My Resume on the desktop.
+The real version lives in My Resume on the desktop.
 `,
   },
   {
-    name: 'my first logo (2013).bmp', icon: 'bmp', type: 'Bitmap Image', size: '1.2 MB', from: 'C:\\My Pictures', deleted: '02/03/2025 10:12',
+    name: 'legacy_todo_comments.txt', icon: 'bmp', type: 'Text Document', size: '1.2 MB', from: 'C:\\Projects\\Old', deleted: '02/03/2026 10:12',
     text: `${BMP_NOISE}${BMP_NOISE}
 
-[Notepad can't show pictures, which is probably for the best.]
+[Archive of optimistic TODO comments]
 
-For the record: this was the very first LéFotugrapher logo, 2013.
-It had a lens flare, a drop shadow, a bevel, an outer glow
-and three different fonts. Possibly four.
+// TODO: fix this properly later (added 2024)
+// TODO: remove temp workaround before demo
+// TODO: write tests once API stops changing
+// FIXME: why does this work only when console.log is present?
 
-Taste has improved since. The lens flare is at peace now.
+Taste and test coverage have improved since.
 `,
   },
   {
-    name: 'excuses_for_late_assignment.txt', icon: 'txt', type: 'Text Document', size: '1 KB', from: 'C:\\My Documents\\College', deleted: '28/04/2025 08:41',
-    text: `Excuses for a late assignment (draft)
--------------------------------------
+    name: 'excuses_for_failed_build.txt', icon: 'txt', type: 'Text Document', size: '1 KB', from: 'C:\\My Documents\\College', deleted: '28/04/2026 08:41',
+    text: `Excuses for a failed build (draft)
+----------------------------------
 
-1. The drone needed charging.
-2. The drone needed charging again.
-3. I was colour grading the footage and lost track of time.
-4. My laptop picked tonight to install updates.
-5. I was busy writing a press release about the assignment.
+1. It worked on my machine.
+2. Node version mismatch between dev and CI.
+3. Forgot to copy .env.example to .env.local.
+4. Windows picked tonight to restart for updates.
+5. It was definitely a caching issue.
 
 Status: deleted, never used.
-Turns out it's quicker to just hand the thing in.
+Turns out running the test suite before pushing is faster.
 `,
   },
 ];

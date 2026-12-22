@@ -1,10 +1,15 @@
 // Validate + sanitise the site document before it is stored.
-import { normalizeUrl, toEmbedUrl, detectType, slugify, spotifyPlaylistId } from '../../admin/embed.js';
+import { normalizeUrl, normalizeAssetUrl, toEmbedUrl, detectType, slugify, spotifyPlaylistId } from '../../admin/embed.js';
 
 export const LIMITS = {
   displayName: 80, nickname: 40, role: 200, location: 120, about: 4000,
   contactEmail: 254, url: 2048,
   title: 140, category: 60, year: 12, description: 1200, id: 60,
+  architecture: 2400, statusNote: 300, repoVisibility: 40,
+  stackItem: 60, stackMax: 24,
+  featureItem: 240, featuresMax: 12,
+  metricLabel: 60, metricValue: 120, metricsMax: 8,
+  screenshotsMax: 8,
   projects: 200,
 };
 export const TYPES = ['page', 'video', 'image'];
@@ -45,8 +50,8 @@ export function validateSite(input) {
   for (const k of ['linkedin', 'resumePdfUrl']) {
     const raw = clean(sIn[k]);
     if (!raw) { settings[k] = ''; continue; }
-    const u = normalizeUrl(raw);
-    if (!u) errors.push(`settings.${k} must be an http(s) URL`);
+    const u = k === 'resumePdfUrl' ? normalizeAssetUrl(raw) : normalizeUrl(raw);
+    if (!u) errors.push(`settings.${k} must be an http(s) URL${k === 'resumePdfUrl' ? ' or /path' : ''}`);
     else if (u.length > LIMITS.url) errors.push(`settings.${k} is too long`);
     settings[k] = u;
   }
@@ -83,18 +88,58 @@ export function validateSite(input) {
     if (description.length > LIMITS.description) errors.push(`${label}.description is too long (max ${LIMITS.description})`);
 
     const rawUrl = clean(p.url);
-    const url = toEmbedUrl(rawUrl);
-    if (!rawUrl) errors.push(`${label}.url is required`);
-    else if (!url) errors.push(`${label}.url must be an http(s) link or an <iframe> embed code`);
+    const url = rawUrl ? toEmbedUrl(rawUrl) : '';
+    if (rawUrl && !url) errors.push(`${label}.url must be an http(s) link or an <iframe> embed code`);
     else if (url.length > LIMITS.url) errors.push(`${label}.url is too long`);
 
     let type = p.type == null || p.type === '' ? detectType(url) : String(p.type);
     if (!TYPES.includes(type)) errors.push(`${label}.type must be one of ${TYPES.join(', ')}`);
 
     const coverRaw = clean(p.cover);
-    const cover = coverRaw ? normalizeUrl(coverRaw) : '';
-    if (coverRaw && !cover) errors.push(`${label}.cover must be an http(s) image URL`);
+    const cover = coverRaw ? normalizeAssetUrl(coverRaw) : '';
+    if (coverRaw && !cover) errors.push(`${label}.cover must be an http(s) image URL or /path`);
     else if (cover.length > LIMITS.url) errors.push(`${label}.cover is too long`);
+
+    // Optional rich dossier fields (architecture, stack, features, metrics, screenshots, links)
+    const extra = {};
+    if (p.architecture) extra.architecture = clean(p.architecture, true).slice(0, LIMITS.architecture);
+    if (p.statusNote) extra.statusNote = clean(p.statusNote).slice(0, LIMITS.statusNote);
+    if (p.repoVisibility) extra.repoVisibility = clean(p.repoVisibility).slice(0, LIMITS.repoVisibility);
+    for (const k of ['githubUrl', 'demoUrl']) {
+      const v = clean(p[k]);
+      if (!v) continue;
+      const nu = normalizeUrl(v);
+      if (!nu) errors.push(`${label}.${k} must be an http(s) URL`);
+      else if (nu.length > LIMITS.url) errors.push(`${label}.${k} is too long`);
+      else extra[k] = nu;
+    }
+    if (Array.isArray(p.stack)) {
+      extra.stack = p.stack.slice(0, LIMITS.stackMax).map((s) => clean(s).slice(0, LIMITS.stackItem)).filter(Boolean);
+    }
+    if (Array.isArray(p.features)) {
+      extra.features = p.features.slice(0, LIMITS.featuresMax).map((s) => clean(s).slice(0, LIMITS.featureItem)).filter(Boolean);
+    }
+    if (Array.isArray(p.metrics)) {
+      extra.metrics = p.metrics.slice(0, LIMITS.metricsMax).map((m) => {
+        if (typeof m === 'string') return clean(m).slice(0, LIMITS.metricValue);
+        if (m && typeof m === 'object') {
+          const ml = clean(m.label).slice(0, LIMITS.metricLabel);
+          const mv = clean(m.value).slice(0, LIMITS.metricValue);
+          return ml || mv ? { label: ml, value: mv } : null;
+        }
+        return null;
+      }).filter(Boolean);
+    }
+    if (Array.isArray(p.screenshots)) {
+      extra.screenshots = p.screenshots.slice(0, LIMITS.screenshotsMax).map((sc) => {
+        if (typeof sc === 'string') return normalizeAssetUrl(clean(sc));
+        if (sc && typeof sc === 'object') {
+          const src = normalizeAssetUrl(clean(sc.src));
+          return src ? { src, caption: clean(sc.caption).slice(0, 140) } : null;
+        }
+        return null;
+      }).filter(Boolean);
+    }
 
     // Slug: from given id, else from title. Unique: append -2, -3 ...
     let base = slugify(p.id) || slugify(title) || 'project';
@@ -106,6 +151,7 @@ export function validateSite(input) {
     projects.push({
       id, title, category, year, description, url, type,
       cover, visible: p.visible === undefined ? true : p.visible === true,
+      ...extra,
     });
   });
 

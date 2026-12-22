@@ -18,14 +18,23 @@ function secret() {
   return s && s.length >= 16 ? s : null;
 }
 
+const DEV_PASSWORDS = new Set(['magesh-dev', 'kayzee-dev', 'changeme', 'password', 'admin']);
+
+function prodPasswordOk() {
+  const pw = process.env.ADMIN_PASSWORD || '';
+  if (!pw) return false;
+  if (isProd()) return pw.length >= 12 && !DEV_PASSWORDS.has(pw.toLowerCase());
+  return true;
+}
+
 export function configured() {
-  return Boolean(process.env.ADMIN_PASSWORD && secret());
+  return Boolean(prodPasswordOk() && secret());
 }
 
 /** Constant-time password check (hash both sides so lengths never leak). */
 export function passwordMatches(given) {
   const want = process.env.ADMIN_PASSWORD || '';
-  if (!want || typeof given !== 'string' || !given) return false;
+  if (!want || !prodPasswordOk() || typeof given !== 'string' || !given) return false;
   const a = createHash('sha256').update(given, 'utf8').digest();
   const b = createHash('sha256').update(want, 'utf8').digest();
   return timingSafeEqual(a, b);
@@ -43,14 +52,16 @@ export function makeToken(days = SESSION_DAYS) {
 
 export function verifyToken(token) {
   if (!secret() || typeof token !== 'string') return null;
-  const [payload, sig] = token.split('.');
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts;
   if (!payload || !sig) return null;
   const want = Buffer.from(sign(payload));
   const got = Buffer.from(sig);
   if (want.length !== got.length || !timingSafeEqual(want, got)) return null;
   try {
     const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    if (typeof data.exp !== 'number' || data.exp < Date.now()) return null;
+    if (data.v !== 1 || typeof data.exp !== 'number' || data.exp < Date.now()) return null;
     return data;
   } catch { return null; }
 }

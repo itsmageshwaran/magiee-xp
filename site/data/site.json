@@ -1,137 +1,252 @@
 {
- "settings": {
-  "displayName": "Kshitiz Mittal",
-  "nickname": "Kayzee",
-  "role": "PR & Communications · Content & Social Media · Brand Storytelling",
-  "location": "Dundalk, Co. Louth, Ireland",
-  "about": "PR and content graduate (BA Hons Digital Marketing and Public Relations, DkIT) and full-time Vice President for Student Engagement at DkIT Students' Union, representing 7,000 students. Sold 1,000 Freshers' Week tickets across four venues and raised student engagement 22% since July 2026. Plans the campaign, writes the copy, then shoots, edits and colour grades the video. Former co-founder of two local brands, Sharpz Studio and Canopy Coffee.",
-  "contactEmail": "mittalkshitiz13@gmail.com",
-  "linkedin": "https://www.linkedin.com/in/lefotugrapher",
-  "resumePdfUrl": "",
-  "spotifyPlaylist": "https://open.spotify.com/playlist/6rmbRweMbmm9Ne6DOQiwm6",
-  "featured": "russell-s-saloon-halloween"
- },
- "projects": [
-  {
-   "id": "russell-s-saloon-halloween",
-   "title": "Russell's Saloon Halloween",
-   "category": "Video",
-   "year": "2026",
-   "description": "Shot, Cut and Graded by Kayzee\nCo-Writter Oliver Gormley",
-   "url": "https://kayzee-xp.vercel.app/media/russells-saloon-halloween.mp4",
-   "type": "video",
-   "cover": "https://kayzee-xp.vercel.app/data/covers/russell-s-saloon-halloween.jpg",
-   "visible": true
+  "settings": {
+    "displayName": "Mageshwaran T",
+    "nickname": "Magesh",
+    "role": "Software Engineer · Full-Stack · AI & GenAI · Forward Deployed",
+    "location": "SRM University AP · Ranipet, Tamil Nadu",
+    "about": "B.Tech Computer Science and Engineering undergraduate specializing in AI & Future Technologies at SRM University AP (2024–2028, CGPA 9.55/10). Target roles: Software Development, Full-Stack, AI, Generative AI, and Forward Deployed Engineering. Elected General Secretary, Kalvium × SRM-AP Student Council (2026), and Winner of the IEEE 36-Hour Hackathon.",
+    "contactEmail": "mageshwaranthulasiraman7@gmail.com",
+    "linkedin": "https://www.linkedin.com/in/itsmageshwaran",
+    "github": "https://github.com/itsmageshwaran",
+    "leetcode": "https://leetcode.com/u/magesh_14/",
+    "portfolio": "https://itsmageshwaran.vercel.app",
+    "resumePdfUrl": "/data/Mageshwaran_T_Resume.pdf",
+    "spotifyPlaylist": "",
+    "guestbookAuto": false,
+    "featured": ""
   },
-  {
-   "id": "jp-morgan-x-dkit",
-   "title": "JP Morgan x DkIT Business Society",
-   "category": "Events",
-   "year": "2026",
-   "description": "Event photography for the JP Morgan x DkIT Business Society session.",
-   "url": "https://www.playbook.com/s/kayzeem/jp-morgan-business-society",
-   "type": "page",
-   "cover": "https://kayzee-xp.vercel.app/data/covers/jp-morgan-x-dkit.jpg",
-   "visible": true
-  },
-  {
-   "id": "betmaster",
-   "title": "betmaster portfolio",
-   "category": "Content",
-   "year": "2026",
-   "description": "Content portfolio for betmaster.",
-   "url": "https://www.playbook.com/s/kayzeem/betmaster-portfolio",
-   "type": "page",
-   "cover": "https://kayzee-xp.vercel.app/data/covers/betmaster.jpg",
-   "visible": true
-  },
-  {
-   "id": "ajay-and-gunjan",
-   "title": "Ajay and Gunjan",
-   "category": "Photography",
-   "year": "2026",
-   "description": "Couple shoot.",
-   "url": "https://www.playbook.com/s/kayzeem/ajay-and-gunjan",
-   "type": "page",
-   "cover": "https://kayzee-xp.vercel.app/data/covers/ajay-and-gunjan.jpg",
-   "visible": true
-  },
-  {
-   "id": "canopy",
-   "title": "Canopy Coffee",
-   "category": "Brands",
-   "year": "2026",
-   "description": "Brand content for Canopy Coffee, the Newry coffee trailer I co-founded.",
-   "url": "https://www.playbook.com/s/kayzeem/canopy",
-   "type": "page",
-   "cover": "https://kayzee-xp.vercel.app/data/covers/canopy.jpg",
-   "visible": true
-  },
-  {
-   "id": "student-training-and-mental-health-fair",
-   "title": "Student Training and Mental Health Fair",
-   "category": "Events",
-   "year": "",
-   "description": "Photos from the Student Training and Mental Health Fair.",
-   "url": "https://www.playbook.com/s/kayzeem/student-training-and-mental-health-fair",
-   "type": "page",
-   "cover": "https://kayzee-xp.vercel.app/data/covers/student-training-and-mental-health-fair.jpg",
-   "visible": true
-  },
-  {
-   "id": "dkit10k",
-   "title": "DkIT 10K",
-   "category": "Events",
-   "year": "",
-   "description": "Race-day photos and video from the DkIT 10K.",
-   "url": "https://www.playbook.com/s/kayzeem/dkit10k",
-   "type": "page",
-   "cover": "https://kayzee-xp.vercel.app/data/covers/dkit10k.jpg",
-   "visible": true
-  },
-  {
-   "id": "park-street-bistro",
-   "title": "Park Street Bistro",
-   "category": "Brands",
-   "year": "",
-   "description": "Food and venue photography for Park Street Bistro.",
-   "url": "https://www.playbook.com/s/kayzeem/park-street-bistro",
-   "type": "page",
-   "cover": "https://kayzee-xp.vercel.app/data/covers/park-street-bistro.jpg",
-   "visible": true
-  },
-  {
-   "id": "much-grange-open-day",
-   "title": "Much Grange Open Day",
-   "category": "Events",
-   "year": "",
-   "description": "Photos from the open day at Much Grange.",
-   "url": "https://www.playbook.com/s/kayzeem/much-grange-openday",
-   "type": "page",
-   "cover": "https://kayzee-xp.vercel.app/data/covers/much-grange-open-day.jpg",
-   "visible": true
-  },
-  {
-   "id": "russells-saloon-event",
-   "title": "Russell's Saloon Event",
-   "category": "Events",
-   "year": "",
-   "description": "Event photography at Russell's Saloon.",
-   "url": "https://www.playbook.com/s/kayzeem/russell-s-saloon-event",
-   "type": "page",
-   "cover": "https://kayzee-xp.vercel.app/data/covers/russells-saloon-event.jpg",
-   "visible": true
-  },
-  {
-   "id": "belfast-barber-conference",
-   "title": "Belfast Barber Conference",
-   "category": "Events",
-   "year": "",
-   "description": "Photo and video from a barber conference in Belfast.",
-   "url": "https://www.playbook.com/s/kayzeem/belfast-barber-conference",
-   "type": "page",
-   "cover": "https://kayzee-xp.vercel.app/data/covers/belfast-barber-conference.jpg",
-   "visible": true
-  }
- ]
+  "projects": [
+    {
+      "id": "routeiq",
+      "title": "RouteIQ",
+      "category": "Full-Stack & Systems",
+      "year": "2026",
+      "description": "Intelligent route optimization and fleet logistics workstation powered by Google OR-Tools, PostGIS, Celery, and Redis with progressive zoom map detail and Haversine fallback across 10–200 stops.",
+      "architecture": "Next.js 15 / React 19 client communicates with a FastAPI service backed by PostGIS spatial storage. Long-running Google OR-Tools CVRPTW solves are offloaded to Celery/Redis workers so the API stays responsive, with automatic geodesic Haversine distance fallback when external OSRM routing is unreachable.",
+      "stack": ["Next.js 15", "React 19", "FastAPI", "Google OR-Tools", "PostGIS", "Celery", "Redis", "React-Leaflet"],
+      "features": [
+        "Decoupled asynchronous OR-Tools CVRPTW optimization via Celery and Redis background workers.",
+        "Zoom-aware progressive stop markers (8px dots -> 12px dots -> 24px sequence markers) and timeline scrubbing in React-Leaflet.",
+        "Rules-based explainability layer translating capacity and time-window conflicts into clear warnings for unassigned stops.",
+        "Automatic Haversine geodesic distance fallback if external OSRM routing is unreachable."
+      ],
+      "metrics": [
+        { "label": "Stop Scale", "value": "10–200 stops" }
+      ],
+      "screenshots": [],
+      "githubUrl": "",
+      "demoUrl": "",
+      "repoVisibility": "private",
+      "statusNote": "Private GitHub repository (confirmed locally; public link hidden to avoid 404). Live deployment URL not yet published.",
+      "url": "",
+      "type": "page",
+      "cover": "/data/covers/routeiq.jpg",
+      "visible": true
+    },
+    {
+      "id": "atlas",
+      "title": "GhostGrid / ATLAS",
+      "category": "Security & Systems",
+      "year": "2026",
+      "description": "Adaptive Threat Learning & Autonomous Security cyber threat intelligence platform combining threat-intelligence integrations, telemetry, a SOC dashboard, and a 3D threat globe.",
+      "architecture": "Designed around a telemetry ingestion layer feeding threat-intelligence enrichment into a SOC analyst dashboard with a geospatial 3D threat globe visualization.",
+      "stack": ["Cybersecurity", "SOC Dashboard", "Telemetry", "Threat Intelligence", "3D Globe"],
+      "features": [
+        "Threat-intelligence integration concept paired with telemetry monitoring.",
+        "SOC analyst dashboard layout for inspecting autonomous security signals.",
+        "Interactive 3D threat globe concept for geospatial threat visibility."
+      ],
+      "metrics": [],
+      "screenshots": [],
+      "githubUrl": "",
+      "demoUrl": "",
+      "repoVisibility": "local",
+      "statusNote": "Details sourced from local portfolio archive; repository URL, stack breakdown, and live demo need confirmation.",
+      "url": "",
+      "type": "page",
+      "cover": "/data/covers/atlas.jpg",
+      "visible": true
+    },
+    {
+      "id": "dsa-ai-coach",
+      "title": "DSA AI Coach",
+      "category": "AI & RAG",
+      "year": "2026",
+      "description": "AI-powered coding education workspace with 25 seeded DSA problems, isolated Python execution, BM25 + semantic hint retrieval, and a 14-case mock evaluation suite.",
+      "architecture": "React + TypeScript + Monaco Editor frontend connected to a FastAPI backend, PostgreSQL persistence, Redis caching, isolated AST-validated Python runner, and NVIDIA NIM LLM tutoring backed by hybrid BM25 + semantic retrieval.",
+      "stack": ["React", "TypeScript", "Monaco Editor", "FastAPI", "PostgreSQL", "Redis", "NVIDIA NIM", "BM25"],
+      "features": [
+        "Career-oriented roadmaps prioritizing concepts for backend, frontend, ML/AI, and security tracks.",
+        "Hybrid BM25 + semantic retrieval surfacing progressive hints without leaking full solutions.",
+        "Isolated AST-validated Python test execution inside a Monaco Editor coding workspace.",
+        "14-case mock evaluation suite covering tutoring quality, retrieval relevance, and prompt injection."
+      ],
+      "metrics": [
+        { "label": "Seeded Problems", "value": "25" },
+        { "label": "Mock Eval Suite", "value": "14 / 14 passed" }
+      ],
+      "screenshots": [],
+      "githubUrl": "https://github.com/itsmageshwaran/DSA-AI-COACH",
+      "demoUrl": "https://dsa-ai-coach.vercel.app",
+      "repoVisibility": "public",
+      "statusNote": "Public GitHub repo and live Vercel URL listed in local archive; click 'Preview live app' to test embedding.",
+      "url": "https://dsa-ai-coach.vercel.app",
+      "type": "page",
+      "cover": "/data/covers/dsa-ai-coach.jpg",
+      "visible": true
+    },
+    {
+      "id": "healthcare-rag",
+      "title": "Healthcare-RAG",
+      "category": "AI & RAG",
+      "year": "2026",
+      "description": "Clinical literature retrieval-augmented generation workspace (Lyra) built with Next.js 14, FastAPI, NVIDIA NIM (Llama 3 8B), LlamaGuard 3 8B safety verification, FAISS, and a 3D knowledge graph UI.",
+      "architecture": "Uploaded medical literature is embedded with all-MiniLM-L6-v2 and indexed in FAISS. FastAPI coordinates retrieval, NVIDIA NIM (Llama 3 8B) synthesis, and LlamaGuard 3 8B input/output safety interception, surfaced through a Next.js 14 + React Three Fiber 3D knowledge graph UI.",
+      "stack": ["Next.js 14", "TypeScript", "FastAPI", "NVIDIA NIM", "LlamaGuard 3", "FAISS", "React Three Fiber"],
+      "features": [
+        "Grounded clinical Q&A over uploaded medical literature using dense vector retrieval (all-MiniLM-L6-v2 + FAISS).",
+        "LlamaGuard 3 8B input and output interception for clinical safety checks.",
+        "Interactive 3D knowledge graph visualization built with React Three Fiber and Drei."
+      ],
+      "metrics": [],
+      "screenshots": [],
+      "githubUrl": "",
+      "demoUrl": "https://healthcarerag.vercel.app",
+      "repoVisibility": "private",
+      "statusNote": "Private GitHub repository (confirmed locally; public link hidden to avoid 404). Live Vercel demo verified HTTP 200.",
+      "url": "https://healthcarerag.vercel.app",
+      "type": "page",
+      "cover": "/data/covers/healthcare-rag.jpg",
+      "visible": true
+    },
+    {
+      "id": "funnelscope",
+      "title": "FunnelScope",
+      "category": "ML & Analytics",
+      "year": "2026",
+      "description": "Product analytics and revenue recovery pipeline analyzing 3,000 simulated ecommerce journeys across 5 funnel stages with SciPy chi-square hypothesis testing.",
+      "architecture": "Python pandas ingestion and cohort segmentation pipeline feeds SciPy chi-square statistical significance testing, rendered through interactive Plotly visualizations inside a Streamlit analytics workspace.",
+      "stack": ["Python", "pandas", "SciPy", "Streamlit", "Plotly", "Hypothesis Testing"],
+      "features": [
+        "End-to-end funnel drop-off diagnostics identifying Signup as the highest-leakage stage.",
+        "SciPy chi-square significance tests (p < 0.05) across 5 validated segments.",
+        "Scenario modeling for projected conversion recovery on the simulated Velo Store dataset."
+      ],
+      "metrics": [
+        { "label": "Simulated Journeys", "value": "3,000 (5 stages)" },
+        { "label": "Baseline Conversion", "value": "4.10%" },
+        { "label": "Simulated Opportunity", "value": "£944,241/yr (simulated)" }
+      ],
+      "screenshots": [],
+      "githubUrl": "",
+      "demoUrl": "",
+      "repoVisibility": "private",
+      "statusNote": "Private GitHub repository (confirmed locally; public link hidden to avoid 404). Backend API Space verified HTTP 200 at huggingface.co/spaces/Magiee/funnelscope-api. Metrics are from the simulated Velo Store dataset.",
+      "url": "",
+      "type": "page",
+      "cover": "/data/covers/funnelscope.jpg",
+      "visible": true
+    },
+    {
+      "id": "policypilot",
+      "title": "PolicyPilot",
+      "category": "AI & RAG",
+      "year": "2026",
+      "description": "Explainable Decision Intelligence Platform combining XGBoost risk scoring with deterministic JSON policy rules, SHAP waterfalls, fairness monitoring (SPD/DIR), a 1,000-decision what-if Simulation Lab, and an immutable audit ledger.",
+      "architecture": "Decoupled Next.js 16 / React 19 dashboard (Tailwind, Recharts, Shadcn UI) over a FastAPI + Pydantic v2 backend backed by PostgreSQL (JSONB dynamic rules), SQLAlchemy 2.0, Alembic migrations, XGBoost risk models, and SHAP explainability. Auth uses JWT, bcrypt, and HttpOnly cookies.",
+      "stack": ["Next.js 16", "React 19", "FastAPI", "PostgreSQL", "SQLAlchemy 2.0", "XGBoost", "SHAP", "Recharts", "Docker"],
+      "features": [
+        "Hybrid decision engine pairing XGBoost ML risk scoring with deterministic JSON business rules.",
+        "Technical SHAP waterfalls and business-friendly relative contribution charts for every decision.",
+        "Proactive fairness monitoring tracking Statistical Parity Difference (SPD) and Disparate Impact Ratio (DIR).",
+        "Simulation Lab replaying up to 1,000 historical decisions against proposed policy rule changes.",
+        "Immutable regulatory audit ledger persisting every decision, triggered rule, and SHAP value."
+      ],
+      "metrics": [
+        { "label": "Simulation Replay", "value": "Up to 1,000 decisions" }
+      ],
+      "screenshots": [],
+      "githubUrl": "",
+      "demoUrl": "",
+      "repoVisibility": "local",
+      "statusNote": "Verified from local repository (Desktop/kalvium/Projects/PolicyPilot); no Git remote or public deployment configured yet.",
+      "url": "",
+      "type": "page",
+      "cover": "/data/covers/policypilot.jpg",
+      "visible": true
+    },
+    {
+      "id": "contextmatch",
+      "title": "ContextMatch",
+      "category": "ML & Analytics",
+      "year": "2026",
+      "description": "Hybrid AI recommendation platform combining collaborative filtering, content signals, 384-d sentence-transformer vector search, Qdrant, and LightGBM reranking.",
+      "architecture": "Multi-stage containerized stack: client/ (Next.js 15 frontend), server/ (FastAPI backend), and workers/ (ML & background event processing). Combines Qdrant 384-d vector retrieval with a LightGBM ranker and Prometheus/Grafana/k6 observability.",
+      "stack": ["Next.js 15", "FastAPI", "sentence-transformers", "Qdrant", "LightGBM", "Docker", "Prometheus"],
+      "features": [
+        "Multi-stage ranking combining collaborative filtering, content signals, dense 384-d retrieval, and LightGBM reranking.",
+        "Coordinator subsystem decomposing natural-language queries into structured multi-step execution plans.",
+        "Containerized stack with Prometheus, Grafana, and k6 load-testing configuration."
+      ],
+      "metrics": [
+        { "label": "Embedding Dim", "value": "384-d vectors" }
+      ],
+      "screenshots": [],
+      "githubUrl": "",
+      "demoUrl": "",
+      "repoVisibility": "private",
+      "statusNote": "Private GitHub repository (confirmed locally; public link hidden to avoid 404). Backend API Space verified HTTP 200 at huggingface.co/spaces/magiee/contextmatch-backend.",
+      "url": "",
+      "type": "page",
+      "cover": "/data/covers/contextmatch.jpg",
+      "visible": true
+    },
+    {
+      "id": "antarctic",
+      "title": "Antarctic Iceberg Forecasting and Navigation",
+      "category": "ML & Analytics",
+      "year": "2026",
+      "description": "PyTorch GRU iceberg drift forecaster trained on 243,433 observations from 75 iceberg tracks, cutting 24-hour MAE by 21% versus baseline for polar route planning (SIH 2026).",
+      "architecture": "Sequence modeling pipeline in Python/PyTorch using a GRU network trained on historical iceberg tracks to emit 24h and 48h drift forecasts, coupled to an uncertainty and collision-risk grid for maritime route planning.",
+      "stack": ["PyTorch", "GRU", "Python", "Geospatial ML", "Risk Grid", "SIH 2026"],
+      "features": [
+        "24-hour and 48-hour iceberg drift trajectory forecasting from historical sequence tracks.",
+        "21% reduction in 24-hour mean absolute error compared against constant-velocity baseline.",
+        "Uncertainty and collision-risk grid integration for maritime navigation prototyping."
+      ],
+      "metrics": [
+        { "label": "Training Data", "value": "243,433 obs (75 tracks)" },
+        { "label": "24h MAE", "value": "2.86 km -> 2.25 km (-21%)" }
+      ],
+      "screenshots": [],
+      "githubUrl": "https://github.com/itsmageshwaran/SIH_2026",
+      "demoUrl": "",
+      "repoVisibility": "public",
+      "statusNote": "Public GitHub repo verified in local archive (SIH 2026).",
+      "url": "",
+      "type": "page",
+      "cover": "/data/covers/antarctic.jpg",
+      "visible": true
+    },
+    {
+      "id": "trustid",
+      "title": "TrustID",
+      "category": "Identity & Security",
+      "year": "",
+      "description": "Identity verification prototype. Project summary, architecture notes, technology stack, screenshots, metrics, and repository/demo links are awaiting confirmation from Mageshwaran T.",
+      "architecture": "",
+      "stack": [],
+      "features": [],
+      "metrics": [],
+      "screenshots": [],
+      "githubUrl": "",
+      "demoUrl": "",
+      "repoVisibility": "pending",
+      "statusNote": "Placeholder entry — see REQUIRED_USER_INPUTS.md for the exact fields needed (no facts invented).",
+      "url": "",
+      "type": "page",
+      "cover": "",
+      "visible": true
+    }
+  ]
 }

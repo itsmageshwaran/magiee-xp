@@ -1,6 +1,6 @@
 // POST /api/contact { from, subject, message, website (honeypot) }
 // -> { ok:true } when sent through Resend, or { ok:false, mailto } when no provider is configured.
-import { send, methodNotAllowed, jsonBody, isJson, clientIp, rateLimiter, fetchT } from './_lib/http.js';
+import { send, methodNotAllowed, jsonBody, isJson, sameOrigin, clientIp, rateLimiter, fetchT } from './_lib/http.js';
 import { getSite } from './_lib/store.js';
 
 const limiter = rateLimiter({ limit: 5, windowMs: 10 * 60_000 });
@@ -11,8 +11,9 @@ const text = (s, max) => String(s ?? '').replace(/[\u0000-\u0008\u000B\u000C\u00
 export default async function handler(req, res) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
   if (!isJson(req)) return send(res, 415, { ok: false, error: 'expected_json' });
+  if (!sameOrigin(req)) return send(res, 403, { ok: false, error: 'bad_origin' });
   const b = jsonBody(req);
-  if (!b || typeof b !== 'object') return send(res, 400, { ok: false, error: 'invalid_json' });
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return send(res, 400, { ok: false, error: 'invalid_json' });
 
   // Honeypot: bots fill every field. Pretend success, do nothing.
   if (b.website) return send(res, 200, { ok: true });
@@ -26,11 +27,12 @@ export default async function handler(req, res) {
   if (String(b.message ?? '').length > 5000) errors.push('Message is too long (max 5000 characters).');
   if (errors.length) return send(res, 400, { ok: false, error: 'validation_failed', errors });
 
-  const ip = clientIp(req);
+  const ip = oneLine(clientIp(req), 64);
   const rl = limiter.check(ip);
   if (!rl.ok) return send(res, 429, { ok: false, error: 'too_many_messages', retryAfter: rl.retryAfter }, { 'Retry-After': String(rl.retryAfter) });
   limiter.hit(ip);
 
+  const siteName = oneLine(process.env.SITE_NAME || 'Magesh XP', 60);
   const key = process.env.RESEND_API_KEY, to = process.env.CONTACT_TO;
   if (key && to) {
     try {
@@ -38,10 +40,10 @@ export default async function handler(req, res) {
         method: 'POST',
         headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          from: process.env.CONTACT_FROM || 'Kayzee XP <onboarding@resend.dev>',
+          from: process.env.CONTACT_FROM || `${siteName} <onboarding@resend.dev>`,
           to: to.split(',').map((s) => s.trim()).filter(Boolean),
           reply_to: from,
-          subject: `[Kayzee XP] ${subject}`,
+          subject: `[${siteName}] ${subject}`,
           text: `From: ${from}\nIP: ${ip}\n\n${message}\n`,
         }),
       }, 8000);

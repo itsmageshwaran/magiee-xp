@@ -26,24 +26,31 @@ async function appToken() {
   return token.value;
 }
 
-async function viaWebApi(id) {
+async function viaWebApi(id, deadline = Date.now() + 12_000) {
   const auth = { Authorization: `Bearer ${await appToken()}` };
-  const r = await fetchT(`https://api.spotify.com/v1/playlists/${id}?market=IE`, { headers: auth }, 8000);
+  const r = await fetchT(`https://api.spotify.com/v1/playlists/${encodeURIComponent(id)}`, { headers: auth }, Math.min(8000, Math.max(1000, deadline - Date.now())));
   if (!r.ok) throw new Error(`spotify playlist ${r.status}`);
-  const p = await r.json();
+  const p = JSON.parse(await readCapped(r, 2 * 1024 * 1024));
   // Newer API responses call the paging object `items`; older ones `tracks`.
   let page = p.items && !Array.isArray(p.items) ? p.items : p.tracks;
   const tracks = [];
   for (let n = 0; page && n < 20; n++) {
+    if (Date.now() > deadline) break;
     for (const it of page.items || []) {
       const t = it?.track || it?.item;
       if (!t || !t.uri) continue;
       tracks.push({ title: nbsp(t.name), artists: (t.artists || []).map((a) => nbsp(a.name)).join(', '), ms: t.duration_ms | 0, uri: t.uri, ...(t.album?.images?.length ? { art: t.album.images[t.album.images.length > 1 ? 1 : 0].url } : {}) });
     }
     if (!page.next) break;
-    const nr = await fetchT(page.next, { headers: auth }, 8000);
+    let nextUrl;
+    try {
+      const nu = new URL(page.next);
+      if (nu.origin !== 'https://api.spotify.com') break;
+      nextUrl = nu.href;
+    } catch { break; }
+    const nr = await fetchT(nextUrl, { headers: auth }, Math.min(8000, Math.max(1000, deadline - Date.now())));
     if (!nr.ok) break;
-    page = await nr.json();
+    page = JSON.parse(await readCapped(nr, 2 * 1024 * 1024));
   }
   if (!tracks.length) throw new Error('spotify web api returned no tracks');
   return { id, name: nbsp(p.name), owner: nbsp(p.owner?.display_name), cover: p.images?.[0]?.url || '', tracks, source: 'webapi' };
@@ -84,6 +91,10 @@ export default async function handler(req, res) {
   if (!raw) {
     try { raw = (await getSite()).settings?.spotifyPlaylist || ''; } catch { raw = ''; }
   }
+  if (!raw) raw = process.env.DEFAULT_SPOTIFY_PLAYLIST || '';
+  if (!raw) {
+    return send(res, 200, { id: '', name: '', owner: '', cover: '', tracks: [], unconfigured: true }, { 'Cache-Control': 'no-store' });
+  }
   const id = spotifyPlaylistId(raw);
   if (!id) return send(res, 400, { error: 'bad_playlist', message: 'Give a Spotify playlist id, link, URI or embed code.' });
 
@@ -106,7 +117,11 @@ export default async function handler(req, res) {
     console.error('[api/spotify]', err?.message);
     return send(res, 502, { error: 'spotify_unavailable', fallback: '/data/playlist-snapshot.json' });
   }
-  if (cache.size > 50) cache.clear();
+  while (cache.size >= 50) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
   cache.set(key, { at: Date.now(), data });
   send(res, 200, data, cacheHeaders);
 }

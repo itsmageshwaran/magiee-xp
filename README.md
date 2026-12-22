@@ -1,10 +1,32 @@
-# Kayzee XP
+# Magesh XP
+
+A personalized developer portfolio for **Mageshwaran T** (B.Tech CSE, SRM University AP, 2028) built on the original authorized **Kayzee XP** 3D bedroom & retro desktop experience created by **Kshitiz "Kayzee" Mittal** (`https://github.com/lefotugrapher/kayzee-xp`), reused with explicit creator permission.
+
+## What's Inside
+
+- **3D Room (`/room`)**: Preserves the original pre-rendered Blender Cycles room, Draco mesh, `projA`/`projB` projection shaders, 48-frame push-in/out film, lamp toggle, ambient sunbeam/dust/fairy lights, boombox radio, interactive Easter eggs, secrets counter, recruiter Fast Lane, and `/hi/<slug>` personalized recruiter links.
+- **Retro Desktop (`/`)**: Preserves the original Three.js voxel hill, boot/login/welcome flow, Day/Sunset/Night modes, window manager, Start menu, Run box, taskbar, guestbook, admin panel (`/admin`), Music Player, Paint, Notepad, Recycle Bin, and all 7 original games (Mines, Solitaire, Pinball, Grass Snake, Inbox Zero, Reversi, Headline Rush).
+- **9 Engineering Projects**: Rich XP-styled dossier pages in **Magesh Explorer** (with optional live embedded preview toggle when a demo URL is configured) covering RouteIQ, GhostGrid / ATLAS, DSA AI Coach, Healthcare-RAG, FunnelScope, PolicyPilot, ContextMatch, Antarctic Iceberg Forecasting and Navigation, and TrustID (placeholder — see [`REQUIRED_USER_INPUTS.md`](REQUIRED_USER_INPUTS.md)).
+- **Independent Backend & Hardening**: Removes all hardcoded deployment URLs, fixes `site/.vercelignore` so `/room` deploys with `/` in one Vercel project, adds `.env.example`, removes automatic public Blob downgrades and hardcoded HMAC fallbacks, hardens SSRF/IPv6 checks, Origin/CSRF checks, Windows dev-server path traversal checks, CSP headers, WebGL context-loss fallbacks, `prefers-reduced-motion`, and self-XSS coercion.
+
+## Run Locally
+
+```bash
+cd site
+node dev/server.mjs        # http://127.0.0.1:7500  (room at /room, admin at /admin)
+```
+
+Copy `site/.env.example` to `site/.env.local` to configure optional services (defaults to local disk mock persistence and dev password `magesh-dev` when unset).
+
+## Attribution
+
+Original 3D bedroom scene, Cycles renders, projection shaders, voxel desktop design, artwork, sounds, and games are the creative work of **Kshitiz "Kayzee" Mittal** ([lefotugrapher/kayzee-xp](https://github.com/lefotugrapher/kayzee-xp)), customized here with permission for Mageshwaran T. All art, icons, sounds, and games are original; no proprietary OS assets are used.
+
+---
+
+## Original Project Notes (Preserved)
 
 A portfolio you walk into. The page opens on a 3D bedroom at dusk; click the old computer and the camera pushes in until the CRT fills the view, where a Windows-XP-style desktop (built in three.js) holds the résumé, projects, music, games and a guestbook.
-
-**Live:** https://kayzee-room.vercel.app/room  ·  desktop only: https://kayzee-xp.vercel.app
-
-Portfolio of Kshitiz "Kayzee" Mittal (PR & communications, content & social media, brand storytelling). Designed and directed by Kayzee, built with Claude Code.
 
 ![The room](media/snapshots/26-web-moody-lights-low.jpg)
 

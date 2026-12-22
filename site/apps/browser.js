@@ -1,25 +1,39 @@
-// Kayzee Explorer: a period web browser that shows project pages in an iframe behind a fake address.
-// The real embed URL is never shown in the UI: the address bar and status bar only ever show kayzee.xp URLs.
+// Magesh Explorer: a period web browser presenting rich Project Case Studies / Dossiers
+// and optional embedded live previews behind www.magesh.xp URLs.
 import {
   h, setupRoot, menubar, toolbar, statusbar, addressbar, msgbox, popupMenu, iconSVG,
-  embedSrc, fakeUrl, visibleProjects, detectType, openProject, thumbEl,
+  embedSrc, safeHref, fakeUrl, visibleProjects, detectType, openProject, thumbEl,
 } from './projects.kit.js';
 
-const HOME_URL = 'http://www.kayzee.xp/';
+const HOME_URL = 'http://www.magesh.xp/';
 const LOAD_TIMEOUT = 15000;
 
 function parseAddress(raw, projects) {
   let s = String(raw || '').trim().toLowerCase();
   s = s.replace(/^[a-z]+:\/\//, '').replace(/^www\./, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
-  if (s === 'kayzee.xp' || s === 'kayzee.xp/projects' || s === 'kayzee.xp/index.html' || s === 'home' || s === 'about:home') return { kind: 'home' };
-  const m = s.match(/^kayzee\.xp\/projects\/([a-z0-9._-]+)$/);
+  if (s === 'magesh.xp' || s === 'magesh.xp/projects' || s === 'magesh.xp/index.html' || s === 'home' || s === 'about:home') return { kind: 'home' };
+  const m = s.match(/^magesh\.xp\/projects\/([a-z0-9._-]+)$/);
   if (m && projects.some((p) => p.id === m[1])) return { kind: 'project', id: m[1] };
   return { kind: 'error', address: String(raw || '').trim() };
 }
 
+function hasDossier(p) {
+  return Boolean(
+    p.architecture ||
+    (Array.isArray(p.stack) && p.stack.length) ||
+    (Array.isArray(p.features) && p.features.length) ||
+    (Array.isArray(p.metrics) && p.metrics.length) ||
+    (Array.isArray(p.screenshots) && p.screenshots.length) ||
+    p.githubUrl ||
+    p.demoUrl ||
+    p.statusNote ||
+    !embedSrc(p.url)
+  );
+}
+
 export default {
   id: 'browser',
-  title: 'Kayzee Explorer',
+  title: 'Magesh Explorer',
   icon: 'browser',
   size: [880, 600],
   minSize: [420, 300],
@@ -29,7 +43,7 @@ export default {
     const bag = setupRoot(root);
     let projects = [];
     let loaded = false;
-    const hist = []; let hi = -1;   // history entries + index
+    const hist = []; let hi = -1;
     let loading = false; let loadTimer = 0;
     let frame = null;
 
@@ -60,10 +74,10 @@ export default {
         })),
       ] },
       { label: '&Tools', items: [
-        { label: 'Internet &Options...', action: () => msgbox(root, { title: 'Internet Options', icon: 'info32', text: 'Your connection to kayzee.xp is excellent.\nNo settings needed.' }) },
+        { label: 'Internet &Options...', action: () => msgbox(root, { title: 'Internet Options', icon: 'info32', text: 'Your connection to magesh.xp is excellent.\nNo settings needed.' }) },
       ] },
       { label: '&Help', items: [
-        { label: '&About Kayzee Explorer', action: () => msgbox(root, { title: 'About Kayzee Explorer', icon: 'info32', text: 'Kayzee Explorer, version 1.0\n\nBrowses the projects on www.kayzee.xp.\nThe rest of the internet is out of office today.' }) },
+        { label: '&About Magesh Explorer', action: () => msgbox(root, { title: 'About Magesh Explorer', icon: 'info32', text: 'Magesh Explorer, version 1.0\n\nBrowses engineering dossiers and live previews on www.magesh.xp.' }) },
       ] },
     ], { logo: false });
     const throbber = h('span', { class: 'br-throbber', 'aria-hidden': 'true', html: throbberSVG() });
@@ -131,7 +145,7 @@ export default {
     function stop() {
       if (!loading) return;
       finishLoading(true);
-      if (frame && !frame._loaded) { // nothing arrived yet: show the stopped page
+      if (frame && !frame._loaded) {
         frame.remove(); frame = null;
         view.append(stoppedPage());
       }
@@ -170,7 +184,7 @@ export default {
       tools.btns.stop.disabled = !loading;
     }
     function setZone(internet) {
-      zone.innerHTML = internet ? `${iconSVG('globe', 16)}<span>Internet</span>` : `${iconSVG('computer', 16)}<span>Kayzee XP</span>`;
+      zone.innerHTML = internet ? `${iconSVG('globe', 16)}<span>Internet</span>` : `${iconSVG('computer', 16)}<span>Magesh XP</span>`;
     }
 
     // ---------------------------------------------------------------- pages
@@ -179,21 +193,40 @@ export default {
       if (frame) { frame.remove(); frame = null; }
       view.textContent = '';
       addr.set(urlOf(e), e.kind === 'project' ? 'web' : 'computer');
-      ctx.setTitle(`${titleOf(e)} - Kayzee Explorer`);
+      ctx.setTitle(`${titleOf(e)} - Magesh Explorer`);
       if (e.kind === 'project') {
         const p = projectOf(e);
         if (!p) { view.append(errorPage(urlOf(e))); setZone(false); setStatus('Done'); updateButtons(); return; }
-        setZone(true);
         const src = embedSrc(p.url);
-        frame = h('iframe', {
-          class: 'xp-iframe br-frame', title: p.title, src,
-          allow: 'fullscreen; autoplay; encrypted-media; picture-in-picture; clipboard-write',
-          allowfullscreen: true, referrerpolicy: 'strict-origin-when-cross-origin', loading: 'eager',
-        });
-        frame._loaded = false;
-        frame.addEventListener('load', () => { if (frame) frame._loaded = true; finishLoading(); });
-        view.append(frame, loaderEl(p));
-        startLoading(urlOf(e));
+        if (e.embed && src) {
+          setZone(true);
+          frame = h('iframe', {
+            class: 'xp-iframe br-frame', title: p.title, src,
+            allow: 'fullscreen; autoplay; encrypted-media; picture-in-picture; clipboard-write',
+            allowfullscreen: true, referrerpolicy: 'strict-origin-when-cross-origin', loading: 'eager',
+          });
+          frame._loaded = false;
+          frame.addEventListener('load', () => { if (frame) frame._loaded = true; finishLoading(); });
+          view.append(frame, loaderEl(p));
+          startLoading(urlOf(e));
+        } else if (hasDossier(p)) {
+          setZone(false);
+          flashLoad(() => view.append(dossierPage(p)));
+        } else if (src) {
+          setZone(true);
+          frame = h('iframe', {
+            class: 'xp-iframe br-frame', title: p.title, src,
+            allow: 'fullscreen; autoplay; encrypted-media; picture-in-picture; clipboard-write',
+            allowfullscreen: true, referrerpolicy: 'strict-origin-when-cross-origin', loading: 'eager',
+          });
+          frame._loaded = false;
+          frame.addEventListener('load', () => { if (frame) frame._loaded = true; finishLoading(); });
+          view.append(frame, loaderEl(p));
+          startLoading(urlOf(e));
+        } else {
+          setZone(false);
+          flashLoad(() => view.append(dossierPage(p)));
+        }
       } else if (e.kind === 'error') {
         setZone(false);
         flashLoad(() => view.append(errorPage(e.address)));
@@ -203,11 +236,10 @@ export default {
       }
       updateButtons();
     }
-    // in-app pages "load" for a beat so the throbber feels alive
     function flashLoad(render) {
       startLoading(urlOf(cur()));
       render();
-      loadTimer = setTimeout(() => finishLoading(), 280);
+      loadTimer = setTimeout(() => finishLoading(), 220);
     }
     function loaderEl(p) {
       return h('div', { class: 'br-loader' },
@@ -223,13 +255,96 @@ export default {
       a.addEventListener('focus', () => setStatus(statusText));
       return a;
     }
+
+    function dossierPage(p) {
+      const page = h('div', { class: 'br-page br-dossier' });
+      const coverSrc = safeHref(p.cover, true);
+      const gh = safeHref(p.githubUrl, false);
+      const demo = safeHref(p.demoUrl || p.url, false);
+      const embedUrl = embedSrc(p.url);
+      const metaBits = [p.category, p.year, p.repoVisibility ? `Repo: ${p.repoVisibility}` : ''].filter(Boolean).join(' · ');
+
+      const actions = h('div', { class: 'br-dos-actions' });
+      if (embedUrl) {
+        const pvBtn = h('button', { class: 'xp-btn default', type: 'button', text: 'Preview live app here' });
+        pvBtn.addEventListener('click', () => nav({ kind: 'project', id: p.id, embed: true }));
+        actions.append(pvBtn);
+      }
+      if (demo) actions.append(h('a', { class: 'xp-btn' + (embedUrl ? '' : ' default'), href: demo, target: '_blank', rel: 'noopener noreferrer', text: 'Open live demo ↗' }));
+      if (gh) actions.append(h('a', { class: 'xp-btn', href: gh, target: '_blank', rel: 'noopener noreferrer', text: 'View GitHub repo ↗' }));
+      const backBtn = h('button', { class: 'xp-btn', type: 'button', text: '← All projects' });
+      backBtn.addEventListener('click', () => nav({ kind: 'home' }));
+      actions.append(backBtn);
+
+      const hero = h('header', { class: 'br-dos-hero' },
+        coverSrc ? h('img', { class: 'br-dos-cover', src: coverSrc, alt: p.title, loading: 'eager', referrerpolicy: 'no-referrer' })
+          : h('div', { class: 'br-dos-cover br-dos-placeholder' }, thumbEl(p, 160, 112)),
+        h('div', { class: 'br-dos-headtext' },
+          h('p', { class: 'br-dos-meta', text: metaBits || 'Engineering project' }),
+          h('h1', { text: p.title }),
+          p.description ? h('p', { class: 'br-dos-desc', text: p.description }) : null,
+          actions));
+
+      const body = h('div', { class: 'br-dos-body' });
+
+      if (p.statusNote) {
+        body.append(h('div', { class: 'br-dos-note' }, h('b', { text: 'Status: ' }), p.statusNote));
+      }
+
+      if (Array.isArray(p.metrics) && p.metrics.length) {
+        const mgrid = h('div', { class: 'br-dos-metrics' },
+          p.metrics.map((m) => {
+            if (typeof m === 'string') return h('div', { class: 'br-dos-metric' }, h('strong', { text: m }));
+            return h('div', { class: 'br-dos-metric' }, h('strong', { text: m.value || '' }), m.label ? h('span', { text: m.label }) : null);
+          }));
+        body.append(h('h2', { class: 'br-sec', text: 'Verified metrics' }), mgrid);
+      }
+
+      if (p.architecture) {
+        body.append(h('h2', { class: 'br-sec', text: 'Architecture' }), h('p', { class: 'br-dos-arch', text: p.architecture }));
+      }
+
+      if (Array.isArray(p.stack) && p.stack.length) {
+        body.append(
+          h('h2', { class: 'br-sec', text: 'Technology stack' }),
+          h('ul', { class: 'br-dos-chips' }, p.stack.map((t) => h('li', { text: t }))));
+      }
+
+      if (Array.isArray(p.features) && p.features.length) {
+        body.append(
+          h('h2', { class: 'br-sec', text: 'Key features' }),
+          h('ul', { class: 'br-dos-list' }, p.features.map((f) => h('li', { text: f }))));
+      }
+
+      if (Array.isArray(p.screenshots) && p.screenshots.length) {
+        const shots = h('div', { class: 'br-dos-shots' });
+        for (const sc of p.screenshots) {
+          const src = safeHref(typeof sc === 'string' ? sc : sc?.src, true);
+          if (!src) continue;
+          const cap = typeof sc === 'object' ? sc.caption : '';
+          shots.append(h('figure', { class: 'br-dos-shot' },
+            h('img', { src, alt: cap || p.title, loading: 'lazy', referrerpolicy: 'no-referrer' }),
+            cap ? h('figcaption', { text: cap }) : null));
+        }
+        if (shots.childElementCount) body.append(h('h2', { class: 'br-sec', text: 'Screenshots' }), shots);
+      }
+
+      if (!p.architecture && !(p.stack && p.stack.length) && !(p.features && p.features.length)) {
+        body.append(h('p', { class: 'br-muted', style: { marginTop: '14px' }, text: 'More details for this project are pending confirmation in REQUIRED_USER_INPUTS.md and can be updated anytime via /admin or site/data/site.json.' }));
+      }
+
+      page.append(hero, body,
+        h('footer', { class: 'br-foot', text: `${fakeUrl(p.id)} · Magesh Explorer` }));
+      return page;
+    }
+
     function homePage() {
       const list = projects;
       const page = h('div', { class: 'br-page br-home' });
       page.append(
         h('header', { class: 'br-home-head' },
           h('div', { class: 'br-home-mark', html: throbberSVG() }),
-          h('div', {}, h('h1', { text: 'Projects home' }), h('p', { text: 'Campaign, event and brand work by Kshitiz Mittal. Pick a project to open it here.' }))));
+          h('div', {}, h('h1', { text: 'Projects home' }), h('p', { text: 'Full-stack, AI/RAG, ML, and systems engineering work by Mageshwaran T. Pick a project to open its dossier.' }))));
       const grid = h('div', { class: 'br-cards' });
       if (!loaded) grid.append(h('p', { class: 'br-muted', text: 'Loading projects...' }));
       else if (!list.length) grid.append(h('p', { class: 'br-muted', text: 'No projects are published yet. Check back soon.' }));
@@ -253,23 +368,23 @@ export default {
           link('My Resume', () => ctx.openApp('resume'), 'Open My Resume'), ' · ',
           link('About Me', () => ctx.openApp('about'), 'Open About Me'), ' · ',
           link('Contact Me', () => ctx.openApp('contact'), 'Open Mail')),
-        h('footer', { class: 'br-foot', text: 'www.kayzee.xp · Best viewed with Kayzee Explorer at any resolution' }));
+        h('footer', { class: 'br-foot', text: 'www.magesh.xp · Best viewed with Magesh Explorer at any resolution' }));
       return page;
     }
     function errorPage(address) {
       const page = h('div', { class: 'br-page br-error' });
       page.append(
         h('div', { class: 'br-err-head' }, h('span', { class: 'br-err-ico', html: errorPageIcon() }), h('h1', { text: 'This page cannot be displayed' })),
-        h('p', { text: 'The page you asked for isn\'t on the kayzee.xp network. Kayzee Explorer can only show pages on www.kayzee.xp.' }),
+        h('p', { text: 'The page you asked for isn\'t on the magesh.xp network. Magesh Explorer can only show pages on www.magesh.xp.' }),
         h('p', { class: 'br-err-addr' }, h('span', { text: 'Address: ' }), h('code', { text: address || '(blank)' })),
         h('hr'),
         h('p', { text: 'Please try the following:' }),
         h('ul', {},
           h('li', {}, 'Click the ', link('Home', () => nav({ kind: 'home' }), HOME_URL), ' button to see every project.'),
-          h('li', {}, 'Check the address for typing mistakes. Project pages look like ', h('code', { text: 'www.kayzee.xp/projects/…' }), '.'),
+          h('li', {}, 'Check the address for typing mistakes. Project pages look like ', h('code', { text: 'www.magesh.xp/projects/…' }), '.'),
           h('li', {}, 'Click the ', link('Back', () => go(-1), 'Go back'), ' button to try another link.'),
           h('li', {}, 'Looking for the person behind all this? Try ', link('Contact Me', () => ctx.openApp('contact'), 'Open Mail'), '.')),
-        h('p', { class: 'br-err-small', text: 'Cannot find server · Kayzee Explorer' }));
+        h('p', { class: 'br-err-small', text: 'Cannot find server · Magesh Explorer' }));
       return page;
     }
     function stoppedPage() {
@@ -312,7 +427,6 @@ export default {
   },
 };
 
-// Original animated throbber: a voxel globe with an orbiting comet (animates while .br-loading).
 let svgId = 0;
 function throbberSVG() {
   const u = 'brg' + (++svgId);

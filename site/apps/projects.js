@@ -6,7 +6,7 @@ import {
 
 const TYPE_LABEL = { page: 'Web page', video: 'Video', image: 'Picture' };
 const TYPE_ICON = { page: 'web', video: 'video', image: 'image' };
-const OPENS_IN = { page: 'Opens in Kayzee Explorer', video: 'Opens in Media Player', image: 'Opens in the picture viewer' };
+const OPENS_IN = { page: 'Opens in Magesh Explorer', video: 'Opens in Media Player', image: 'Opens in the picture viewer' };
 
 export default {
   id: 'projects',
@@ -59,7 +59,7 @@ export default {
         { label: '&Folder Options...', action: () => msgbox(root, { title: 'Folder Options', icon: 'info32', text: 'Everything in this folder is already arranged just right.' }) },
       ] },
       { label: '&Help', items: [
-        { label: '&About My Projects', action: () => msgbox(root, { title: 'About My Projects', icon: 'info32', text: 'Double-click a project to open it.\nPages open in Kayzee Explorer, videos and pictures in Media Player.' }) },
+        { label: '&About My Projects', action: () => msgbox(root, { title: 'About My Projects', icon: 'info32', text: 'Double-click a project to open its dossier.\nPages open in Magesh Explorer, videos and pictures in Media Player.' }) },
       ] },
     ]);
     const tools = toolbar([
@@ -98,7 +98,7 @@ export default {
     function shown() {
       const q = query.trim().toLowerCase();
       return all.filter((p) => (loc === null || (p.category || 'Other') === loc)
-        && (!q || [p.title, p.category, p.year, p.description].join(' ').toLowerCase().includes(q)));
+        && (!q || [p.title, p.category, p.year, p.description, ...(Array.isArray(p.stack) ? p.stack : [])].join(' ').toLowerCase().includes(q)));
     }
     function groups(list) {
       const m = new Map();
@@ -194,8 +194,9 @@ export default {
       if (p) {
         body.append(
           h('b', { class: 'pj-d-title', text: p.title }),
-          h('span', { class: 'pj-d-line', text: [p.category, p.year].filter(Boolean).join(' · ') }),
+          h('span', { class: 'pj-d-line', text: [p.category, p.year, p.repoVisibility].filter(Boolean).join(' · ') }),
           p.description ? h('p', { class: 'pj-d-desc', text: p.description }) : null,
+          Array.isArray(p.stack) && p.stack.length ? h('span', { class: 'pj-d-line', text: 'Stack: ' + p.stack.slice(0, 6).join(', ') }) : null,
           h('span', { class: 'pj-d-line dim', text: `${TYPE_LABEL[t]}. ${OPENS_IN[t]}.` }));
       } else {
         const n = loaded ? shown().length : 0;

@@ -7,7 +7,7 @@ const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQ
 const HISS = 0.03;
 
 export function createRadio({ say }) {
-  let ctx = null, el = null, n = null, tracks = null, loading = null, order = [], at = 0, on = false, fails = 0, level = 1, token = 0;
+  let ctx = null, el = null, n = null, tracks = null, loading = null, order = [], at = 0, on = false, fails = 0, level = 1, token = 0, unconfigured = false;
 
   function build() {
     ctx = new AC();
@@ -55,8 +55,11 @@ export function createRadio({ say }) {
   function load() {
     if (tracks) return Promise.resolve(tracks);
     loading = loading || fetch('/api/spotify?previews=1').then((r) => (r.ok ? r.json() : null))
-      .then((j) => ((j && j.tracks) || []).filter((t) => t && typeof t.preview === 'string' && /^https:\/\//.test(t.preview)))
-      .catch(() => []);
+      .then((j) => {
+        unconfigured = !!(j && j.unconfigured);
+        return ((j && j.tracks) || []).filter((t) => t && typeof t.preview === 'string' && /^https:\/\//.test(t.preview));
+      })
+      .catch(() => { unconfigured = false; return []; });
     return loading.then((list) => {
       if (!list.length) { loading = null; return list; }      // nothing this time: ask again on the next click
       tracks = list;
@@ -100,7 +103,11 @@ export function createRadio({ say }) {
     tune(0.9);                                    // static straight away, so the click answers at once
     load().then((list) => {
       if (!on) return;
-      if (!list.length) { say('No signal on the radio. The playlist is on the computer.'); stop(); return; }
+      if (!list.length) {
+        say(unconfigured ? 'Radio standby — add a Spotify playlist in /admin to tune in.' : 'No signal on the radio. The playlist is on the computer.');
+        stop();
+        return;
+      }
       next();
     });
     return true;

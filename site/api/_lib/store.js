@@ -4,7 +4,7 @@
 // Local dev (no BLOB_READ_WRITE_TOKEN): data/site.json on disk for the site, dev/.data/<name>.json for
 // the other documents (dev/ is never deployed and dot folders are never served).
 import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
-import { createHmac } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { isProd } from './http.js';
 import { validateSite } from './validate.js';
 
@@ -13,23 +13,37 @@ const DATA_DIR = new URL('../../dev/.data/', import.meta.url);
 const CACHE_MS = 15_000;
 const DOC_CACHE_MS = 5_000;
 const DOCS = ['links', 'guestbook', 'visits'];
+const BLOB_PREFIX = (process.env.BLOB_PREFIX || 'magesh-xp').replace(/[^a-z0-9_-]/gi, '') || 'magesh-xp';
 let cache = null; // { at, site }
 const docCache = new Map(); // name -> { at, data }
 const queues = new Map(); // name -> tail of the in-process write queue
 
 const hasBlob = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN);
-let access = process.env.BLOB_ACCESS === 'public' ? 'public' : 'private';
-const isAccessError = (e) => /access|private|public/i.test(String(e?.message));
+// Explicit access mode only — never auto-downgrade private blobs to public on error (SEC-H1).
+const access = process.env.BLOB_ACCESS === 'public' ? 'public' : 'private';
 const notConfigured = () => Object.assign(new Error('storage_not_configured: set BLOB_READ_WRITE_TOKEN'), { code: 'storage_not_configured' });
 
+function enqueue(name, fn) {
+  const p = (queues.get(name) || Promise.resolve()).then(fn, fn);
+  queues.set(name, p.catch(() => {}));
+  return p;
+}
+
 function pathname(name = 'site') {
-  if (access === 'private') return `kayzee-xp/${name}.json`;
-  const key = process.env.BLOB_READ_WRITE_TOKEN || process.env.SESSION_SECRET || 'kayzee-xp';
-  return `kayzee-xp/${name}-${createHmac('sha256', key).update(`${name}.json`).digest('hex').slice(0, 32)}.json`;
+  if (access === 'private') return `${BLOB_PREFIX}/${name}.json`;
+  const key = process.env.BLOB_PATH_SECRET || process.env.SESSION_SECRET;
+  if (!key) throw new Error('missing_blob_path_secret');
+  return `${BLOB_PREFIX}/${name}-${createHmac('sha256', key).update(`${name}.json`).digest('hex').slice(0, 32)}.json`;
 }
 
 async function readSeed() {
   return JSON.parse(await readFile(SEED_URL, 'utf8'));
+}
+
+async function atomicWrite(targetUrl, data) {
+  const tmp = new URL(targetUrl.href + '.' + randomBytes(6).toString('hex') + '.tmp');
+  await writeFile(tmp, JSON.stringify(data, null, 1) + '\n', 'utf8');
+  await rename(tmp, targetUrl);
 }
 
 async function blobRead(name = 'site') {
@@ -37,7 +51,7 @@ async function blobRead(name = 'site') {
   const r = await get(pathname(name), { access, useCache: false });
   if (!r || r.statusCode !== 200 || !r.stream) return null;
   const text = await new Response(r.stream).text();
-  return JSON.parse(text);
+  return { data: JSON.parse(text), etag: r.blob?.etag || r.headers?.get?.('etag') || null };
 }
 
 async function blobPut(name, data) {
@@ -49,35 +63,18 @@ async function blobPut(name, data) {
   });
 }
 
-async function blobWrite(name, data) {
-  try {
-    await blobPut(name, data);
-  } catch (e) {
-    // A store created as public-only rejects private blobs: retry public with a secret pathname.
-    if (access === 'private' && isAccessError(e)) {
-      console.warn('[store] private blob rejected, falling back to public blob with unguessable pathname:', e.message);
-      access = 'public';
-      await blobPut(name, data);
-    } else throw e;
-  }
-}
-
 /** Full site document (including hidden projects). */
 export async function getSite({ fresh = false } = {}) {
   if (!hasBlob()) return readSeed(); // dev: always read disk so edits show immediately
   if (!fresh && cache && Date.now() - cache.at < CACHE_MS) return cache.site;
   let site = null;
   try {
-    site = await blobRead();
+    const r = await blobRead('site');
+    site = r ? r.data : null;
   } catch (e) {
-    if (access === 'private' && isAccessError(e)) {
-      access = 'public';
-      try { site = await blobRead(); } catch { site = null; }
-    } else {
-      console.error('[store] blob read failed:', e?.message);
-      if (cache) return cache.site; // serve last good copy
-      if (fresh) throw e; // admin must never edit the seed by mistake and overwrite real data
-    }
+    console.error('[store] blob read failed:', e?.message);
+    if (cache) return cache.site; // serve last good copy
+    if (fresh) throw e; // admin must never edit the seed by mistake and overwrite real data
   }
   if (!site) site = await readSeed(); // first run: nothing saved yet
   cache = { at: Date.now(), site };
@@ -88,16 +85,16 @@ export async function getSite({ fresh = false } = {}) {
 export async function putSite(input) {
   const v = validateSite(input);
   if (!v.ok) return v;
-  if (hasBlob()) {
-    await blobWrite('site', v.site);
-  } else {
-    if (isProd()) throw notConfigured();
-    const tmp = new URL('../../data/site.json.tmp', import.meta.url);
-    await writeFile(tmp, JSON.stringify(v.site, null, 1) + '\n', 'utf8');
-    await rename(tmp, SEED_URL);
-  }
-  cache = { at: Date.now(), site: v.site };
-  return v;
+  return enqueue('site', async () => {
+    if (hasBlob()) {
+      await blobPut('site', v.site);
+    } else {
+      if (isProd()) throw notConfigured();
+      await atomicWrite(SEED_URL, v.site);
+    }
+    cache = { at: Date.now(), site: v.site };
+    return v;
+  });
 }
 
 // ------------------------------------------------------------------ extra documents
@@ -109,12 +106,6 @@ function docName(name) {
 }
 const docFile = (name) => new URL(`${name}.json`, DATA_DIR);
 
-/**
- * One of the extra JSON documents ('links' | 'guestbook' | 'visits'), or a copy of `fallback` when nothing
- * is stored yet. Public reads may be up to a few seconds old; pass { fresh: true } for admin reads and
- * before any change (a fresh read throws instead of quietly answering with the fallback).
- * Do not mutate the result of a cached read.
- */
 export async function getDoc(name, fallback = {}, { fresh = false } = {}) {
   docName(name);
   if (!hasBlob()) {
@@ -131,67 +122,47 @@ export async function getDoc(name, fallback = {}, { fresh = false } = {}) {
   if (!fresh && hit && Date.now() - hit.at < DOC_CACHE_MS) return hit.data;
   let data = null;
   try {
-    data = await blobRead(name);
+    const r = await blobRead(name);
+    data = r ? r.data : null;
   } catch (e) {
-    if (access === 'private' && isAccessError(e)) {
-      access = 'public';
-      try { data = await blobRead(name); } catch (e2) { if (fresh) throw e2; data = null; }
-    } else {
-      console.error(`[store] ${name} read failed:`, e?.message);
-      if (fresh) throw e; // never build a change on top of a failed read
-      return hit ? hit.data : clone(fallback);
-    }
+    console.error(`[store] ${name} read failed:`, e?.message);
+    if (fresh) throw e; // never build a change on top of a failed read
+    return hit ? hit.data : clone(fallback);
   }
   if (!isDoc(data)) data = clone(fallback);
   docCache.set(name, { at: Date.now(), data });
   return data;
 }
 
-/** Replace one of the extra documents. Throws { code: 'storage_not_configured' } in production without Blob. */
-export async function putDoc(name, data) {
-  docName(name);
+async function writeDocRaw(name, data) {
   if (hasBlob()) {
-    await blobWrite(name, data);
+    await blobPut(name, data);
     docCache.set(name, { at: Date.now(), data });
     return data;
   }
   if (isProd()) throw notConfigured();
   await mkdir(DATA_DIR, { recursive: true });
-  const tmp = new URL(`${name}.json.tmp`, DATA_DIR);
-  await writeFile(tmp, JSON.stringify(data, null, 1) + '\n', 'utf8');
-  await rename(tmp, docFile(name));
+  await atomicWrite(docFile(name), data);
   return data;
 }
 
+/** Replace one of the extra documents (serialized with updateDoc in-process). */
+export function putDoc(name, data) {
+  docName(name);
+  return enqueue(name, () => writeDocRaw(name, data));
+}
+
 /**
- * Read, change, write: `mutate(doc)` gets a fresh copy and returns the document to store, or nothing to
- * skip the write. One read + one write. Calls for the same document run one after another inside this
- * instance. `mutate` may run twice (see below), so it must only depend on its argument.
- * Returns the stored document, or null when nothing was written.
+ * Read, change, write: serialized per document inside this process.
+ * Note: Vercel Blob lacks multi-instance transactions; for high-concurrency prod writes,
+ * swap this module for Upstash Redis / Turso / Postgres.
  */
 export function updateDoc(name, fallback, mutate) {
   docName(name);
-  const run = async () => {
+  return enqueue(name, async () => {
     if (!hasBlob() && isProd()) throw notConfigured();
-    let next = await mutate(await getDoc(name, fallback, { fresh: true }));
+    const next = await mutate(await getDoc(name, fallback, { fresh: true }));
     if (!next) return null;
-    if (!hasBlob()) return putDoc(name, next);
-    try {
-      await blobPut(name, next);
-    } catch (e) {
-      if (!(access === 'private' && isAccessError(e))) throw e;
-      // Public-only store: what we just read under the private pathname was not the real document.
-      // Switch, read the public copy and apply the change to that instead of overwriting it.
-      console.warn('[store] private blob rejected, falling back to public blob with unguessable pathname:', e.message);
-      access = 'public';
-      next = await mutate(await getDoc(name, fallback, { fresh: true }));
-      if (!next) return null;
-      await blobPut(name, next);
-    }
-    docCache.set(name, { at: Date.now(), data: next });
-    return next;
-  };
-  const p = (queues.get(name) || Promise.resolve()).then(run, run);
-  queues.set(name, p.catch(() => {}));
-  return p;
+    return writeDocRaw(name, next);
+  });
 }

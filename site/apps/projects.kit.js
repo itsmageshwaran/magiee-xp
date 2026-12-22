@@ -1,4 +1,4 @@
-// Kayzee XP apps kit: shared building blocks for the apps-owned windows
+// Magesh XP apps kit: shared building blocks for the apps-owned windows
 // (About, Resume, Projects, Browser, Media, Contact, Notepad, Recycle Bin, Paint).
 // Every app root gets the class `kx`; all kit CSS is scoped under `.kx` (only apps-owned roots carry it).
 import { ico, iconSVG } from './projects.kit.icons.js';
@@ -297,7 +297,7 @@ export function addressbar({ icon = 'folder', value = '', editable = false, onGo
 
 // ------------------------------------------------------------------ message box (modal within the app root)
 // returns Promise<buttonIndex | -1 (closed)>
-export function msgbox(root, { title = 'Kayzee XP', text = '', html = null, icon = 'info32', buttons = ['OK'], defaultIndex = 0, sound } = {}) {
+export function msgbox(root, { title = 'Magesh XP', text = '', html = null, icon = 'info32', buttons = ['OK'], defaultIndex = 0, sound } = {}) {
   return new Promise((resolve) => {
     const prevFocus = document.activeElement;
     const shield = h('div', { class: 'kx-modal-shield' });
@@ -366,14 +366,24 @@ export function downloadBlob(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
-/** Accept a plain URL or a pasted <iframe ... src="..."> snippet; return the URL. */
+export function safeHref(raw, allowRel = false) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (allowRel && s.startsWith('/') && !s.startsWith('//') && !/[\\\u0000-\u001f]/.test(s)) return s;
+  try {
+    const u = new URL(s);
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : '';
+  } catch { return ''; }
+}
+
+/** Accept a plain URL or a pasted <iframe ... src="..."> snippet; return a safe http(s) URL or ''. */
 export function embedSrc(raw) {
   const s = String(raw || '').trim();
   const m = s.match(/<iframe[^>]*\ssrc\s*=\s*["']([^"']+)["']/i) || s.match(/\ssrc\s*=\s*["']([^"']+)["']/i);
   let u = m ? m[1] : s;
   u = u.replace(/&amp;/g, '&');
   if (u.startsWith('//')) u = 'https:' + u;
-  return u;
+  return safeHref(u, false);
 }
 
 export function detectType(p) {
@@ -384,7 +394,7 @@ export function detectType(p) {
   return 'page';
 }
 
-export function fakeUrl(id) { return id ? `http://www.kayzee.xp/projects/${id}` : 'http://www.kayzee.xp/'; }
+export function fakeUrl(id) { return id ? `http://www.magesh.xp/projects/${id}` : 'http://www.magesh.xp/'; }
 
 export function visibleProjects(site) {
   return ((site && site.projects) || []).filter((p) => p && p.visible !== false && p.id);
@@ -509,8 +519,9 @@ export function projectThumb(p, w = 120, h = 90, type = detectType(p)) {
 export function thumbEl(p, w, hgt) {
   const wrap = h('span', { class: 'kx-thumb', style: { width: w + 'px', height: hgt + 'px' } });
   const gen = () => { wrap.textContent = ''; wrap.append(projectThumb(p, w, hgt)); };
-  if (p.cover) {
-    const img = h('img', { src: p.cover, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
+  const cov = safeHref(p.cover, true);
+  if (cov) {
+    const img = h('img', { src: cov, alt: '', loading: 'eager', decoding: 'async', referrerpolicy: 'no-referrer' });
     img.addEventListener('error', gen, { once: true });
     wrap.append(img);
   } else gen();

@@ -1,4 +1,4 @@
-/* Kayzee Explorer (apps-owned). Scoped under .app-browser */
+/* Magesh Explorer (apps-owned). Scoped under .app-browser */
 .app-browser { container-type: inline-size; container-name: kxbrowser; }
 
 /* throbber in the menubar corner */
@@ -80,12 +80,48 @@
 .app-browser .br-err-addr { color: #444; }
 .app-browser .br-err-small { margin-top: 22px; color: #888; font-size: 11px; }
 
+/* project dossier page */
+.app-browser .br-dossier { padding: 0 0 24px; }
+.app-browser .br-dos-hero {
+  display: flex; gap: 18px; align-items: flex-start; padding: 18px 24px; color: #fff;
+  background: radial-gradient(120% 160% at 0 0, rgba(255,255,255,.18), rgba(255,255,255,0) 55%), linear-gradient(180deg, #3b7ff0, #2457c9);
+  border-bottom: 3px solid #f8a24a;
+}
+.app-browser .br-dos-cover { flex: none; width: 224px; height: 126px; object-fit: contain; border-radius: 3px; border: 2px solid #fff; box-shadow: 0 3px 10px rgba(0,0,40,.35); background: #0c1428; }
+.app-browser .br-dos-placeholder { display: grid; place-items: center; overflow: hidden; }
+.app-browser .br-dos-headtext { min-width: 0; flex: 1; }
+.app-browser .br-dos-meta { margin: 0 0 4px; font: bold 10.5px Tahoma, Verdana, sans-serif; text-transform: uppercase; letter-spacing: .06em; color: #cfe0ff; }
+.app-browser .br-dos-hero h1 { margin: 0; font: bold 22px/1.15 "Trebuchet MS", Tahoma, sans-serif; text-shadow: 1px 1px 0 #0b2a8a; }
+.app-browser .br-dos-desc { margin: 6px 0 12px; font: 12px/1.45 Tahoma, Verdana, sans-serif; color: #edf3ff; max-width: 60ch; }
+.app-browser .br-dos-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.app-browser .br-dos-actions .xp-btn { text-decoration: none; display: inline-flex; align-items: center; color: #000; padding: 0 11px; min-width: 0; }
+.app-browser .br-dos-body { padding: 0 24px; }
+.app-browser .br-dos-body .br-sec { margin: 16px 0 8px; }
+.app-browser .br-dos-note { margin-top: 14px; padding: 8px 11px; background: #ffffe1; border: 1px solid #d4c47a; border-radius: 3px; font: 11px/1.45 Tahoma, Verdana, sans-serif; color: #403610; }
+.app-browser .br-dos-metrics { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.app-browser .br-dos-metric { padding: 9px 11px; background: #f2f6ff; border-left: 3px solid #2457c9; border-radius: 2px; }
+.app-browser .br-dos-metric strong { display: block; font: bold 14px/1.2 "Trebuchet MS", Tahoma, sans-serif; color: #0f2454; }
+.app-browser .br-dos-metric span { display: block; margin-top: 2px; font: 10.5px Tahoma, Verdana, sans-serif; color: #51607a; }
+.app-browser .br-dos-arch { margin: 0; font: 12px/1.55 Verdana, Tahoma, sans-serif; color: #222; max-width: 72ch; }
+.app-browser .br-dos-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.app-browser .br-dos-chips li { padding: 3px 9px; font: 11px Tahoma, Verdana, sans-serif; color: #173f8f; border: 1px solid #a9bfe9; border-radius: 10px; background: linear-gradient(180deg, #fff, #e6eefc); }
+.app-browser .br-dos-list { margin: 0; padding-left: 18px; font: 12px/1.55 Verdana, Tahoma, sans-serif; color: #222; }
+.app-browser .br-dos-list li { margin-bottom: 4px; }
+.app-browser .br-dos-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.app-browser .br-dos-shot { margin: 0; border: 1px solid #d5dcea; background: #f8faff; padding: 4px; }
+.app-browser .br-dos-shot img { display: block; width: 100%; height: auto; }
+.app-browser .br-dos-shot figcaption { padding: 4px 2px 0; font: 10.5px Tahoma, Verdana, sans-serif; color: #555; }
+
 @container kxbrowser (max-width: 560px) {
   .app-browser .kx-tool .kx-tool-label { display: none; }
   .app-browser .br-cards { grid-template-columns: 1fr; padding: 0 14px; }
   .app-browser .br-home-head { padding: 14px; }
   .app-browser .br-sec { margin-left: 14px; margin-right: 14px; }
   .app-browser .br-quick { margin: 0 14px; }
+  .app-browser .br-dos-hero { flex-direction: column; padding: 14px; }
+  .app-browser .br-dos-cover { width: 100%; max-width: 280px; height: auto; aspect-ratio: 16 / 10; }
+  .app-browser .br-dos-body { padding: 0 14px; }
+  .app-browser .br-dos-body .br-sec { margin-left: 0; margin-right: 0; }
   .app-browser .br-card-thumb canvas, .app-browser .br-card-thumb .kx-thumb { width: 96px !important; height: 72px !important; }
   .app-browser .kx-status-part:nth-child(2) { display: none; }
 }

@@ -1,4 +1,5 @@
-// Kayzee XP — core. WebGL world + CSS3D windows/labels + WebGL front layer (window slabs + 3D cursor), one camera.
+// Magesh XP — core (built on the original authorized Kayzee XP desktop by Kshitiz Mittal).
+// WebGL world + CSS3D windows/labels + WebGL front layer (window slabs + 3D cursor), one camera.
 // The world (sky, clouds, hill, grass, light rig, post) is the locked hero look: do not restyle it here.
 import * as THREE from 'three';
 import { CSS3DRenderer, CSS3DObject } from 'three/addons/renderers/CSS3DRenderer.js';
@@ -20,6 +21,7 @@ import { createShell } from './shell.js';
 const params = new URLSearchParams(location.search);
 const SHOT = params.has('shot');
 const FPS = params.has('fps');
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const EXPOSURE = 1.0;
 const FOV = 40;
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
@@ -72,7 +74,20 @@ function screenToPlaneZ(sx, sy, zp) {
 function worldToScreen(v) { const p = v.clone().project(camera); return { x: (p.x + 1) / 2 * VW, y: (1 - p.y) / 2 * VH }; }
 
 // ------------------------------------------------------------------ main WebGL world renderer
-const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: false, preserveDrawingBuffer: SHOT, powerPreference: 'high-performance' });
+function showWebGLFallback() {
+  const el = document.createElement('div');
+  el.className = 'noscript';
+  el.innerHTML = '<h1>Mageshwaran T — Magesh XP</h1><p>WebGL is unavailable or was lost in this browser. You can still view the résumé and contact details directly.</p><p><a href="/data/Mageshwaran_T_Resume.pdf" style="color:#fff;text-decoration:underline">Download Résumé (PDF)</a> · <a href="https://github.com/itsmageshwaran" style="color:#fff;text-decoration:underline">GitHub</a> · <a href="https://www.linkedin.com/in/itsmageshwaran" style="color:#fff;text-decoration:underline">LinkedIn</a></p>';
+  document.body.appendChild(el);
+  for (const id of ['kz-boot', 'kz-direct']) { const n = document.getElementById(id); if (n) n.style.display = 'none'; }
+}
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: false, preserveDrawingBuffer: SHOT, powerPreference: 'high-performance' });
+} catch {
+  showWebGLFallback();
+  throw new Error('webgl_unavailable');
+}
 renderer.setPixelRatio(DPR);
 renderer.setSize(VW, VH);
 renderer.shadowMap.enabled = true;
@@ -82,6 +97,8 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = EXPOSURE;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.info.autoReset = false; // counted per frame across all composer passes (?fps)
+renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); cancelAnimationFrame(rafId); rafId = 0; });
+renderer.domElement.addEventListener('webglcontextrestored', () => { markFx(); markCss(); markShadow(); if (!paused && !document.hidden) { last = 0; rafId = requestAnimationFrame(loop); } });
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(W.preTone('#bcd6ef', EXPOSURE), 5200, 52000);
@@ -326,7 +343,15 @@ function slabMaterial() { return new THREE.MeshPhysicalMaterial({ color: '#1456d
 // ------------------------------------------------------------------ front layer: window slabs + 3D cursor
 // Windows are painted back to front (depth cleared between them), each slab followed by a hole punched where its DOM
 // face is, so a front window's bevelled rim correctly covers the DOM face of a window behind it.
-const fxRenderer = new THREE.WebGLRenderer({ canvas: document.getElementById('fx'), antialias: true, alpha: true, preserveDrawingBuffer: SHOT });
+let fxRenderer;
+try {
+  fxRenderer = new THREE.WebGLRenderer({ canvas: document.getElementById('fx'), antialias: true, alpha: true, preserveDrawingBuffer: SHOT });
+} catch {
+  showWebGLFallback();
+  throw new Error('webgl_fx_unavailable');
+}
+fxRenderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); });
+fxRenderer.domElement.addEventListener('webglcontextrestored', () => { markFx(); markShadow(); });
 fxRenderer.setPixelRatio(DPR);
 fxRenderer.setSize(VW, VH);
 fxRenderer.setClearColor(0x000000, 0);
@@ -440,7 +465,7 @@ const frameHooks = new Set();
 const handlers = { openIcon: null, desktopMenu: null, desktopClick: null, iconMenu: null };
 const stage = {
   THREE, CSS3DObject, camera, scene, fxScene, cssScene, D, view, rest: REST_LIVE, shot: SHOT,
-  mobile: MOBILE, touch: IS_TOUCH, phone: PHONE,
+  mobile: MOBILE, touch: IS_TOUCH, phone: PHONE, reduced: REDUCED,
   layers: { SHADOW: LAYER_SHADOW }, SLAB, SLAB_TOTAL, slabGeometry, faceGeometry, slabMaterial, boxGeo, proxyMat,
   deskToWorld, desk, markFx, markCss, markShadow,
   onFrame(fn) { frameHooks.add(fn); return () => frameHooks.delete(fn); },
@@ -481,12 +506,15 @@ const CUR_HERO = cursor.position.clone();
 
 // ------------------------------------------------------------------ frame update
 function update(t) {
-  grassU.uTime.value = t;
-  finish.uniforms.uTime.value = t;
+  const mt = REDUCED && !SHOT ? T_SHOT : t;
+  grassU.uTime.value = mt;
+  finish.uniforms.uTime.value = mt;
   for (const o of iconObjs) {
     const u = o.g.userData;
-    o.g.position.y = u.base.y + Math.sin(t * 1.1 + u.phase) * u.bob + o.hover * o.lift;
-    o.g.rotation.y = o.ic.rot[1] + Math.sin(t * 0.5 + u.phase) * 0.06;
+    const bob = REDUCED && !SHOT ? 0 : Math.sin(mt * 1.1 + u.phase) * u.bob;
+    const sway = REDUCED && !SHOT ? 0 : Math.sin(mt * 0.5 + u.phase) * 0.06;
+    o.g.position.y = u.base.y + bob + o.hover * o.lift;
+    o.g.rotation.y = o.ic.rot[1] + sway;
   }
 }
 function renderFx() {
@@ -817,7 +845,7 @@ function setTimeOfDay(name, { instant = false, remember = true } = {}) {
   document.documentElement.dataset.tod = name;
   (stage.todListeners || []).forEach((f) => f(name));
   if (remember) { try { localStorage.setItem('kz.tod', name); } catch (_) {} }
-  if (instant || paused || SHOT) { todFrom = null; todTo = TOD[name]; applyState(TOD[name]); mixState(TOD[name], TOD[name], 1, todCur); return; }
+  if (instant || paused || SHOT || REDUCED) { todFrom = null; todTo = TOD[name]; applyState(TOD[name]); mixState(TOD[name], TOD[name], 1, todCur); return; }
   todFrom = mixState(todCur, todCur, 1, readState()); // snapshot of where we are now (mid-fade safe)
   todTo = TOD[name]; todT0 = performance.now();
 }
@@ -938,7 +966,7 @@ function loop(now) {
     if (o.hover !== o.hoverT) { o.hover += (o.hoverT - o.hover) * Math.min(1, dt / 70); if (Math.abs(o.hover - o.hoverT) < 0.002) o.hover = o.hoverT; }
   }
   update(t);
-  for (const c of clouds) c.position.x += c.userData.drift * dt / 1000;
+  if (!REDUCED) for (const c of clouds) c.position.x += c.userData.drift * dt / 1000;
   // icon bob shadows refresh at ~15 Hz (anything else that moves marks the shadow dirty itself)
   shadowClock += dt;
   if (shadowClock > 1000 / SHADOW_HZ) { shadowClock = 0; shadowDirty = true; }
@@ -946,7 +974,7 @@ function loop(now) {
   // gentle mouse parallax over the desktop; eases back to the crisp rest pose when idle, over UI, or while working a window
   const idle = !ptr.has || now - ptr.t > 1500;
   const working = ptr.overUI || holdCount > 0 || wm.blocksParallax();
-  const k = (idle || working || ptr.touch || MOBILE) ? 0 : 1;
+  const k = (idle || working || ptr.touch || MOBILE || REDUCED) ? 0 : 1;
   camTarget.set(REST_LIVE.x + ptr.nx * 36 * k, REST_LIVE.y - ptr.ny * 20 * k, REST_LIVE.z);
   const camMoving = camera.position.x !== camTarget.x || camera.position.y !== camTarget.y;
   if (camMoving) {

@@ -47,39 +47,59 @@ export function cookies(req) {
 }
 
 export function clientIp(req) {
+  // Prefer platform-verified IP header on Vercel; sanitize length/chars (SEC-H4).
+  const vff = req.headers['x-vercel-forwarded-for'];
+  if (vff) return String(vff).split(',')[0].trim().slice(0, 64);
   const xff = req.headers['x-forwarded-for'];
-  if (xff) return String(xff).split(',')[0].trim();
-  return req.headers['x-real-ip'] || req.socket?.remoteAddress || 'unknown';
+  if (xff) return String(xff).split(',')[0].trim().slice(0, 64);
+  return String(req.headers['x-real-ip'] || req.socket?.remoteAddress || 'unknown').slice(0, 64);
 }
 
 export const isProd = () => process.env.VERCEL_ENV === 'production' || process.env.VERCEL === '1' || process.env.NODE_ENV === 'production';
 
 /**
- * Reject cross-site mutating requests. SameSite=Strict already blocks the cookie,
- * this is a second line: if an Origin header is present it must match our host.
+ * Reject cross-site mutating requests. SameSite=Strict already blocks the cookie;
+ * checks Sec-Fetch-Site, Origin, and Referer host (+ scheme in prod) (SEC-M6).
  */
 export function sameOrigin(req) {
+  const sfs = req.headers['sec-fetch-site'];
+  if (sfs && sfs !== 'same-origin' && sfs !== 'none') return false;
+  const host = String(req.headers.host || '').trim();
   const origin = req.headers.origin;
-  if (!origin) return true;
-  try {
-    const host = req.headers['x-forwarded-host'] || req.headers.host;
-    return new URL(origin).host === host;
-  } catch { return false; }
+  const checkUrl = (val) => {
+    try {
+      const u = new URL(val);
+      if (isProd() && u.protocol !== 'https:') return false;
+      return Boolean(host) && u.host === host;
+    } catch { return false; }
+  };
+  if (origin) return checkUrl(origin);
+  if (req.headers.referer) return checkUrl(req.headers.referer);
+  return true; // non-browser client without Origin/Referer/cross-site Sec-Fetch-Site
 }
 
-/** In-memory fixed-window rate limiter. Per serverless instance; good enough to slow down guessing. */
-export function rateLimiter({ limit, windowMs }) {
+/** In-memory fixed-window rate limiter with bounded map eviction (SEC-H4). */
+export function rateLimiter({ limit, windowMs, maxKeys = 5000 }) {
   const hits = new Map();
+  function prune(now) {
+    for (const [k, v] of hits) if (v.reset <= now) hits.delete(k);
+    while (hits.size > maxKeys) {
+      const first = hits.keys().next().value;
+      if (first === undefined) break;
+      hits.delete(first);
+    }
+  }
   return {
     check(key) {
       const now = Date.now();
-      if (hits.size > 5000) for (const [k, v] of hits) if (v.reset <= now) hits.delete(k);
+      if (hits.size > maxKeys) prune(now);
       const e = hits.get(key);
       if (!e || e.reset <= now) return { ok: true, remaining: limit };
       return e.count >= limit ? { ok: false, retryAfter: Math.ceil((e.reset - now) / 1000) } : { ok: true, remaining: limit - e.count };
     },
     hit(key) {
       const now = Date.now();
+      if (hits.size >= maxKeys) prune(now);
       const e = hits.get(key);
       if (!e || e.reset <= now) hits.set(key, { count: 1, reset: now + windowMs });
       else e.count++;

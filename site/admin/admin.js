@@ -1,5 +1,5 @@
-// Kayzee XP Control Panel (admin). Plain ES module, no framework.
-import { normalizeUrl, toEmbedUrl, detectType, providerName, slugify, spotifyPlaylistId, youtubeId } from './embed.js';
+// Magesh XP Control Panel (admin). Plain ES module, no framework.
+import { normalizeUrl, normalizeAssetUrl, toEmbedUrl, detectType, providerName, slugify, spotifyPlaylistId, youtubeId } from './embed.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -14,7 +14,7 @@ const el = (tag, props = {}, ...kids) => {
   for (const kid of kids.flat()) if (kid != null) n.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
   return n;
 };
-const FAKE_HOST = 'http://www.kayzee.xp/projects/';
+const FAKE_HOST = 'http://www.magesh.xp/projects/';
 
 // ------------------------------------------------------------------ sprites (from the site's voxel icon set)
 let SPR = null;
@@ -68,7 +68,7 @@ function markDirty() {
   const d = isDirty();
   $('#btn-save').disabled = !d;
   $('#cp-title').textContent = d ? 'Control Panel (unsaved changes)' : 'Control Panel';
-  document.title = (d ? '* ' : '') + 'Control Panel · Kayzee XP';
+  document.title = (d ? '* ' : '') + 'Control Panel · Magesh XP';
   renderStatus();
 }
 
@@ -79,14 +79,14 @@ function renderStatus() {
   $('#status-right').textContent = isDirty() ? 'Unsaved changes' : lastSaved ? `Saved ${lastSaved.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'Up to date';
   $('#sp-details').innerHTML = '';
   $('#sp-details').append(
-    el('b', {}, 'Kayzee XP'), el('br'),
+    el('b', {}, 'Magesh XP'), el('br'),
     `${n} project${n === 1 ? '' : 's'} (${n - vis} hidden)`, el('br'),
     isDirty() ? el('span', { style: 'color:#a2400e' }, 'You have unsaved changes.') : 'All changes saved.',
   );
 }
 
 // ------------------------------------------------------------------ message box
-function msgbox({ title = 'Kayzee XP', text = '', list = null, kind = 'warn', buttons = [{ label: 'OK', value: true, def: true }] }) {
+function msgbox({ title = 'Magesh XP', text = '', list = null, kind = 'warn', buttons = [{ label: 'OK', value: true, def: true }] }) {
   const modal = $('#mb-modal');
   $('#mb-title').textContent = title;
   const ic = $('#mb-icon');
@@ -160,7 +160,7 @@ $('#logon-form').addEventListener('submit', async (e) => {
 });
 
 async function logoff() {
-  if (isDirty() && !(await confirmBox('You have unsaved changes. Log off anyway and lose them?', 'Log off', { title: 'Log Off Kayzee XP' }))) return;
+  if (isDirty() && !(await confirmBox('You have unsaved changes. Log off anyway and lose them?', 'Log off', { title: 'Log Off Magesh XP' }))) return;
   await api('/api/admin/logout', { method: 'POST', json: {} });
   site = null; savedJson = '';
   markDirty();
@@ -194,10 +194,17 @@ function normalizeLocal(d) {
       guestbookAuto: s.guestbookAuto === true,
       featured: s.featured || '',
     },
-    projects: (d.projects || []).map((p) => ({
-      id: p.id || '', title: p.title || '', category: p.category || '', year: p.year || '', description: p.description || '',
-      url: p.url || '', type: p.type || 'page', cover: p.cover || '', visible: p.visible !== false,
-    })),
+    projects: (d.projects || []).map((p) => {
+      const extra = {};
+      for (const k of ['architecture', 'stack', 'features', 'metrics', 'screenshots', 'githubUrl', 'demoUrl', 'statusNote', 'repoVisibility']) {
+        if (p[k] !== undefined) extra[k] = p[k];
+      }
+      return {
+        id: p.id || '', title: p.title || '', category: p.category || '', year: p.year || '', description: p.description || '',
+        url: p.url || '', type: p.type || 'page', cover: p.cover || '', visible: p.visible !== false,
+        ...extra,
+      };
+    }),
   };
 }
 
@@ -266,11 +273,11 @@ $('#settings-form').addEventListener('submit', (e) => e.preventDefault());
 function thumbFor(p) {
   const box = el('div', { class: 'thumb', 'aria-hidden': 'true' });
   const fallback = () => { box.innerHTML = ''; const c = icon(p.type === 'video' ? 'cd' : p.type === 'image' ? 'doc' : 'folder'); if (c) box.append(c); };
-  let src = p.cover || (p.type === 'image' ? p.url : '');
+  let src = normalizeAssetUrl(p.cover) || (p.type === 'image' ? normalizeUrl(p.url) : '');
   const yt = !src && youtubeId(p.url);
   if (yt) src = `https://i.ytimg.com/vi/${yt}/mqdefault.jpg`;
   if (src) {
-    const img = el('img', { src, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', style: 'width:100%;height:100%;object-fit:cover' });
+    const img = el('img', { src, alt: '', loading: 'eager', referrerpolicy: 'no-referrer', style: 'width:100%;height:100%;object-fit:contain;background:#0c1428' });
     img.addEventListener('error', fallback, { once: true });
     box.append(img);
   } else fallback();
@@ -288,7 +295,7 @@ function renderList() {
     if (p.category) cats.add(p.category);
     const vis = el('input', { type: 'checkbox', 'aria-label': `Show ${p.title} on the site` });
     vis.checked = p.visible !== false;
-    vis.addEventListener('change', () => { p.visible = vis.checked; li.classList.toggle('hidden-p', !p.visible); markDirty(); });
+    vis.addEventListener('change', () => { p.visible = vis.checked; li.classList.toggle('hidden-p', !p.visible); fillFeatured(); markDirty(); });
     const li = el('li', { class: 'prow' + (p.visible === false ? ' hidden-p' : ''), dataset: { i } },
       el('button', { class: 'grip', type: 'button', title: 'Drag to reorder', 'aria-label': `Reorder ${p.title}` }, '⋮⋮'),
       thumbFor(p),
@@ -376,7 +383,7 @@ $('#plist').addEventListener('pointerdown', (e) => {
 // ------------------------------------------------------------------ project dialog
 const pdModal = $('#pd-modal');
 const pdForm = $('#pd-form');
-let pd = { index: -1, slugTouched: false, prefill: {}, lastLookup: '', previewUrl: '' };
+let pd = { index: -1, slugTouched: false, prefill: {}, lastLookup: '', previewUrl: '', extra: {} };
 
 function uniqueSlug(base, exceptIndex) {
   const taken = new Set(site.projects.filter((_, k) => k !== exceptIndex).map((p) => p.id));
@@ -387,7 +394,11 @@ function uniqueSlug(base, exceptIndex) {
 
 function openProject(index = -1) {
   const p = index >= 0 ? site.projects[index] : { id: '', title: '', category: '', year: String(new Date().getFullYear()), description: '', url: '', type: '', cover: '', visible: true };
-  pd = { index, slugTouched: index >= 0, prefill: {}, lastLookup: index >= 0 ? normalizeUrl(p.url) : '', previewUrl: '' };
+  const extra = {};
+  for (const k of ['architecture', 'stack', 'features', 'metrics', 'screenshots', 'githubUrl', 'demoUrl', 'statusNote', 'repoVisibility']) {
+    if (p[k] !== undefined) extra[k] = p[k];
+  }
+  pd = { index, slugTouched: index >= 0, prefill: {}, lastLookup: index >= 0 ? normalizeUrl(p.url) : '', previewUrl: '', extra };
   $('#pd-title').textContent = index >= 0 ? `Edit project: ${p.title}` : 'Add project';
   const f = pdForm.elements;
   f.url.value = p.url; f.title.value = p.title; f.category.value = p.category; f.year.value = p.year;
@@ -439,6 +450,12 @@ function updatePreview(force = false) {
   const pv = $('#pd-pv');
   pv.innerHTML = '';
   if (!embed) { pv.append(el('p', { class: 'pv-empty' }, 'Preview appears here.')); return; }
+  let sameOriginPreview = false;
+  try { sameOriginPreview = new URL(embed, location.href).origin === location.origin; } catch { sameOriginPreview = true; }
+  if (sameOriginPreview && type !== 'image' && type !== 'video') {
+    pv.append(el('p', { class: 'pv-empty' }, 'Same-origin preview disabled for security.'));
+    return;
+  }
   if (type === 'image') {
     pv.append(el('img', { src: embed, alt: 'Preview', referrerpolicy: 'no-referrer' }));
   } else if (type === 'video' && /\.(mp4|webm|mov|m4v|ogv)(\?|$)/i.test(embed)) {
@@ -502,18 +519,20 @@ pdForm.addEventListener('submit', (e) => {
   e.preventDefault();
   const f = pdForm.elements;
   const errs = [];
-  const url = toEmbedUrl(f.url.value);
-  if (!url) errs.push('Paste a link (http/https) or an <iframe> embed code.');
+  const rawUrl = f.url.value.trim();
+  const url = rawUrl ? toEmbedUrl(rawUrl) : '';
+  if (rawUrl && !url) errs.push('Paste a valid link (http/https) or an <iframe> embed code.');
   const title = f.title.value.trim();
   if (!title) errs.push('Give the project a title.');
   const coverRaw = f.cover.value.trim();
-  const cover = coverRaw ? normalizeUrl(coverRaw) : '';
-  if (coverRaw && !cover) errs.push('The cover image must be an http(s) link.');
+  const cover = coverRaw ? normalizeAssetUrl(coverRaw) : '';
+  if (coverRaw && !cover) errs.push('The cover image must be an http(s) link or /path.');
   if (errs.length) { $('#pd-err').textContent = errs.join(' '); return; }
   const id = uniqueSlug(slugify(f.id.value) || slugify(title), pd.index);
   const p = {
     id, title, category: f.category.value.trim(), year: f.year.value.trim(), description: f.description.value.trim(),
     url, type: f.type.value || detectType(url), cover, visible: f.visible.checked,
+    ...pd.extra,
   };
   if (pd.index >= 0) site.projects[pd.index] = p;
   else site.projects.unshift(p);
@@ -541,13 +560,13 @@ function liveOk({ status, data }, errEl) {
     : status === 0 ? 'Could not reach the server. Check your connection.'
     : (data.errors && data.errors.join(' ')) || 'The server could not do that. Try again in a moment.';
   if (errEl) errEl.textContent = msg;
-  else msgbox({ title: 'Kayzee XP', text: msg, kind: 'error' });
+  else msgbox({ title: 'Magesh XP', text: msg, kind: 'error' });
   return false;
 }
 
 // ------------------------------------------------------------------ recruiter links
-// The room (the page recruiters land on) lives on its own address in production.
-const LINK_ORIGIN = location.hostname === 'kayzee-xp.vercel.app' ? 'https://kayzee-room.vercel.app' : location.origin;
+// Recruiter links point to this deployment's origin so forks stay independent.
+const LINK_ORIGIN = location.origin;
 const linkUrl = (slug) => `${LINK_ORIGIN}/hi/${slug}`;
 const NOTE_MAX = 26;
 const OPEN_FIXED = [['', 'Nothing, just the desktop'], ['resume', 'My Resume'], ['projects', 'My Projects'], ['contact', 'Contact Me'], ['about', 'About Me'], ['music', 'My Music'], ['guestbook', 'Guestbook']];
@@ -717,7 +736,8 @@ $('#gb-auto').addEventListener('change', (e) => {
 // ------------------------------------------------------------------ visits
 const APP_LABELS = {
   about: 'About Me', resume: 'Resume', projects: 'Projects', browser: 'Explorer', media: 'Media Player', contact: 'Contact', music: 'Music',
-  notepad: 'Notepad', recycle: 'Recycle Bin', paint: 'Paint', mines: 'Mines', solitaire: 'Solitaire', pinball: 'Pinball', guestbook: 'Guestbook',
+  notepad: 'Notepad', recycle: 'Recycle Bin', paint: 'Paint', mines: 'Mines', solitaire: 'Solitaire', pinball: 'Pinball',
+  snake: 'Grass Snake', inbox: 'Inbox Zero', reversi: 'Reversi', typer: 'Headline Rush', guestbook: 'Guestbook',
   games: 'Games', welcome: 'Welcome', display: 'Display', lightbox: 'Photo viewer', fastlane: 'Fast lane', 'cv-download': 'CV download',
 };
 let regionNames = null;

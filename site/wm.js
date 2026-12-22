@@ -1,4 +1,4 @@
-// Kayzee XP window manager (core).
+// Magesh XP window manager (core).
 // A window = one DOM element placed in 3D by CSS3DRenderer (never re-parented, so iframes never reload)
 //          + a thick bevelled WebGL slab drawn in the front layer (with a hole where the DOM face is)
 //          + an invisible box in the world that casts the window's shadow onto the grass.
@@ -129,7 +129,7 @@ export function createWM(stage) {
       wins.push(this);
       restack();
       // open: fly out of the icon / taskbar / start menu with a slight rotation
-      if (opts.instant || stage.shot) { this.applyPose(this.restPose()); }
+      if (opts.instant || stage.shot || stage.reduced) { this.applyPose(this.restPose()); }
       else this.animate(this.fromPose(opts), null, 430, easeOut);
       emit('open', this);
       focus(this);
@@ -215,7 +215,7 @@ export function createWM(stage) {
       }
     }
     crash(e) {
-      console.warn(`[kayzee-xp] ${this.id} crashed:`, e);
+      console.warn(`[magesh-xp] ${this.id} crashed:`, e);
       const title = this.def.title || this.id;
       this.close(true);
       showError(`${title} has encountered a problem and needs to close.`, String((e && e.message) || e || ''));
@@ -364,10 +364,15 @@ export function createWM(stage) {
       to.s *= Math.max(0.06, (tr ? tr.width : 160) / this.rect.w) * 0.8;
       to.quat.setFromEuler(new THREE.Euler(0.5, 0, 0)); to.op = 0;
       this.el.style.pointerEvents = 'none';
-      this.animate(this.pose, to, 240, easeIn, () => {
+      if (stage.reduced) {
         this.el.style.visibility = 'hidden'; this.fx.visible = false; this.sh.visible = false;
         stage.markFx(); stage.markShadow();
-      });
+      } else {
+        this.animate(this.pose, to, 240, easeIn, () => {
+          this.el.style.visibility = 'hidden'; this.fx.visible = false; this.sh.visible = false;
+          stage.markFx(); stage.markShadow();
+        });
+      }
       emit('state', this);
       if (active === this) focusTop();
     }
@@ -381,7 +386,8 @@ export function createWM(stage) {
       if (tr) stage.deskToWorld(tr.left + tr.width / 2, tr.top + tr.height / 2, from.pos.z, from.pos);
       from.s *= Math.max(0.06, (tr ? tr.width : 160) / this.rect.w) * 0.8;
       from.quat.setFromEuler(new THREE.Euler(0.5, 0, 0)); from.op = 0;
-      this.animate(from, null, 260, easeOut);
+      if (stage.reduced) this.applyPose(this.restPose());
+      else this.animate(from, null, 260, easeOut);
       emit('state', this);
       focus(this);
     }
@@ -412,7 +418,7 @@ export function createWM(stage) {
       if (stage.mobile && !this.dialog) return; // phones keep apps maximised
       this.state === 'max' ? this.unmaximize() : this.maximize();
     }
-    pop() { const a = this.restPose(); a.s *= 0.985; this.animate(a, null, 160, easeOut); }
+    pop() { if (stage.reduced) return; const a = this.restPose(); a.s *= 0.985; this.animate(a, null, 160, easeOut); }
     close(silent) {
       if (this.closing) return;
       this.closing = true;
@@ -420,7 +426,7 @@ export function createWM(stage) {
       const to = this.restPose(); to.s *= 0.94; to.op = 0;
       this.el.style.pointerEvents = 'none';
       const finish = () => this.dispose();
-      if (!this.shown || stage.shot) finish(); else this.animate(this.pose, to, 150, easeIn, finish);
+      if (!this.shown || stage.shot || stage.reduced) finish(); else this.animate(this.pose, to, 150, easeIn, finish);
       emit('closing', this);
       if (active === this) { active = null; focusTop(this); }
     }
@@ -555,8 +561,8 @@ export function createWM(stage) {
     try { def = await loadApp(id); }
     catch (e) {
       endBusy(0);
-      console.warn(`[kayzee-xp] could not load ${id}:`, e);
-      showError(`Kayzee XP cannot find '${id}'. Make sure you typed the name correctly, and then try again.`, `apps/${id}.js could not be loaded.`);
+      console.warn(`[magesh-xp] could not load ${id}:`, e);
+      showError(`Magesh XP cannot find '${id}'. Make sure you typed the name correctly, and then try again.`, `apps/${id}.js could not be loaded.`);
       return null;
     }
     if (def.single !== false) {

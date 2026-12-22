@@ -1,8 +1,8 @@
-// Kayzee XP: "My Music" (owner: music). Explorer-style playlist window that drives the
+// Magesh XP: "My Music" (owner: music). Explorer-style playlist window that drives the
 // official Spotify embed through Spotify's iFrame API. The compact Spotify player stays
 // visible inside the window at all times; our transport bar just sends it commands.
 
-const DEFAULT_PLAYLIST = '6rmbRweMbmm9Ne6DOQiwm6';
+const DEFAULT_PLAYLIST = '';
 const IFRAME_API = 'https://open.spotify.com/embed/iframe-api/v1';
 const EMBED_ALLOW = 'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture';
 const API_TIMEOUT = 12000;
@@ -50,7 +50,7 @@ async function loadPlaylist(id) {
   } catch (_) { /* fall through to the snapshot */ }
   try {
     const d = await fetchJSON('/data/playlist-snapshot.json');
-    if (validPlaylist(d)) return d;
+    if (validPlaylist(d) && (!d.id || d.id === id)) return d;
   } catch (_) { /* no list: the official embed still works */ }
   return null;
 }
@@ -121,7 +121,7 @@ const MENUS = {
     { id: 'sort:artists', label: 'Sort by Artist', radio: 'sort' },
     { id: 'sort:ms', label: 'Sort by Duration', radio: 'sort' },
   ],
-  Favorites: [{ id: 'spotify', label: 'My Shazam Tracks on Spotify' }],
+  Favorites: [{ id: 'spotify', label: 'Open Playlist on Spotify' }],
   Tools: [{ id: 'noop', label: 'Folder Options...', disabled: true }],
   Help: [{ id: 'about-previews', label: 'Why do songs stop after 30 seconds?' }],
 };
@@ -212,10 +212,10 @@ export default {
             <div class="mu-cover"></div>
             <div class="mu-head-txt">
               <div class="mu-kind">Playlist</div>
-              <h1 class="mu-name">My Shazam Tracks</h1>
-              <div class="mu-meta"><span class="mu-owner">!Kshitiz</span><span class="mu-count"></span></div>
-              <div class="mu-desc">Songs I Shazamed out in the wild, then kept on repeat.</div>
-              <a class="xp-btn mu-listen mu-spotify-link" target="_blank" rel="noopener noreferrer" title="Open My Shazam Tracks on open.spotify.com"><span class="mu-listen-ico"></span>Listen on Spotify</a>
+              <h1 class="mu-name">Featured Playlist</h1>
+              <div class="mu-meta"><span class="mu-owner">Curated playlist</span><span class="mu-count"></span></div>
+              <div class="mu-desc">Tracks for coding and late-night debugging. Set your own playlist URL in /admin.</div>
+              <a class="xp-btn mu-listen mu-spotify-link" target="_blank" rel="noopener noreferrer" title="Open playlist on open.spotify.com"><span class="mu-listen-ico"></span>Listen on Spotify</a>
             </div>
           </header>
           <div class="mu-tablewrap xp-scroll" tabindex="0" aria-label="Tracks">
@@ -277,7 +277,7 @@ export default {
     const brand = icon('sun', 22); if (brand) $('.mu-brand').appendChild(brand);
 
     // ---------------------------------------------------------------- header
-    const playlistUrl = () => `https://open.spotify.com/playlist/${st.playlistId}`;
+    const playlistUrl = () => (st.playlistId ? `https://open.spotify.com/playlist/${st.playlistId}` : '');
     function setCover(el, src, px) {
       el.textContent = '';
       const fallback = () => { el.textContent = ''; const i = icon('music', Math.round(px * 0.6)); if (i) el.appendChild(i); el.classList.add('no-art'); };
@@ -293,17 +293,26 @@ export default {
     }
     function renderHeader() {
       const d = st.data;
-      root.querySelectorAll('.mu-spotify-link').forEach((a) => { a.href = playlistUrl(); });
-      els.name.textContent = (d && d.name) || 'My Shazam Tracks';
-      els.owner.textContent = (d && d.owner) || '!Kshitiz';
+      const unconf = st.mode === 'unconfigured';
+      const pUrl = playlistUrl();
+      root.querySelectorAll('.mu-spotify-link').forEach((a) => {
+        if (pUrl) { a.href = pUrl; a.removeAttribute('aria-disabled'); a.style.pointerEvents = ''; a.style.opacity = ''; }
+        else { a.removeAttribute('href'); a.setAttribute('aria-disabled', 'true'); a.style.pointerEvents = 'none'; a.style.opacity = '0.5'; }
+      });
+      els.name.textContent = unconf ? 'No playlist configured' : ((d && d.name) || 'Featured Playlist');
+      els.owner.textContent = unconf ? 'Magesh XP' : ((d && d.owner) || 'Spotify');
+      const desc = root.querySelector('.mu-desc');
+      if (desc) desc.textContent = unconf
+        ? 'No Spotify playlist is linked yet. Paste a public Spotify playlist URL in /admin → Settings → Music to enable tracks and playback.'
+        : 'Tracks for coding and late-night debugging. Manage this playlist in /admin → Settings → Music.';
       const total = st.tracks.reduce((a, t) => a + (t.ms || 0), 0);
       els.count.textContent = st.tracks.length ? `${st.tracks.length} songs, ${fmtTotal(total)}` : '';
       setCover(els.cover, d && d.cover, 96);
       setCover(els.nowArt, d && d.cover, 34);
       els.details.innerHTML = '';
       const b = document.createElement('b'); b.textContent = els.name.textContent;
-      const p1 = document.createElement('div'); p1.textContent = 'Playlist by ' + els.owner.textContent;
-      const p2 = document.createElement('div'); p2.textContent = els.count.textContent || 'Track list unavailable';
+      const p1 = document.createElement('div'); p1.textContent = unconf ? 'Music player ready' : ('Playlist by ' + els.owner.textContent);
+      const p2 = document.createElement('div'); p2.textContent = unconf ? 'Configure in /admin' : (els.count.textContent || 'Track list unavailable');
       els.details.append(b, p1, p2);
     }
 
@@ -366,9 +375,11 @@ export default {
       root.querySelectorAll('col').forEach((c, n) => c.classList.toggle('sorted', COLS[n].key === st.sortKey));
       const q = st.filter.trim();
       if (!st.tracks.length) {
-        // nothing to list; the official embed below still plays the playlist
+        // nothing to list; either unconfigured or the official embed below still plays the playlist
         els.empty.hidden = false;
-        els.empty.textContent = st.mode === 'loading' && !st.data ? 'Loading songs...' : 'The song list could not be loaded right now. You can still play the whole playlist with the Spotify player below.';
+        els.empty.textContent = st.mode === 'unconfigured'
+          ? 'No Spotify playlist is configured yet. Add your own public Spotify playlist link in /admin → Settings → Music.'
+          : st.mode === 'loading' && !st.data ? 'Loading songs...' : 'The song list could not be loaded right now. You can still play the whole playlist with the Spotify player below.';
       } else if (q && !st.view.length) {
         els.empty.hidden = false;
         els.empty.textContent = `No songs match "${q}".`;
@@ -399,6 +410,7 @@ export default {
       }
     }
     function updateStatus() {
+      if (st.mode === 'unconfigured') return status('No playlist configured');
       if (!st.tracks.length) return status(st.mode === 'loading' ? 'Loading...' : 'Spotify player');
       const t = st.tracks[st.cur];
       if (t && st.playing) return status(`Playing: ${t.title} (${t.artists})`);
@@ -432,7 +444,8 @@ export default {
     function renderNow() {
       const t = st.tracks[st.cur];
       if (t) { els.nowTitle.textContent = t.title; els.nowArtist.textContent = t.artists; els.nowTitle.title = t.title; }
-      else if (!st.tracks.length && st.mode !== 'loading') { els.nowTitle.textContent = (st.data && st.data.name) || 'My Shazam Tracks'; els.nowArtist.textContent = 'Spotify playlist'; }
+      else if (st.mode === 'unconfigured') { els.nowTitle.textContent = 'No playlist configured'; els.nowArtist.textContent = 'Add a Spotify playlist in /admin'; }
+      else if (!st.tracks.length && st.mode !== 'loading') { els.nowTitle.textContent = (st.data && st.data.name) || 'Featured Playlist'; els.nowArtist.textContent = 'Spotify playlist'; }
       const dur = st.dur || (t && t.ms) || 0;
       els.tot.textContent = els.totS.textContent = dur ? fmtTime(dur) : '-:--';
       renderPos();
@@ -511,6 +524,10 @@ export default {
       step(-1);
     }
     function togglePlay() {
+      if (st.mode === 'unconfigured') {
+        showBalloon('No playlist configured', 'Paste a public Spotify playlist link in /admin → Settings → Music to start playing.', 7000);
+        return;
+      }
       if (st.mode === 'fallback') {
         showBalloon('Press play on the Spotify player', 'Use the green play button in the player below.', 6000);
         return;
@@ -705,7 +722,12 @@ export default {
         case 'play': if (st.sel >= 0) playIdx(st.sel); else togglePlay(); break;
         case 'playall': playAll(); break;
         case 'shuffle': toggleShuffle(); break;
-        case 'spotify': window.open(playlistUrl(), '_blank', 'noopener,noreferrer'); break;
+        case 'spotify': {
+          const u = playlistUrl();
+          if (u) window.open(u, '_blank', 'noopener,noreferrer');
+          else showBalloon('No playlist configured', 'Add a public Spotify playlist link in /admin → Settings → Music.', 6000);
+          break;
+        }
         case 'close': try { ctx.close && ctx.close(); } catch (_) { /* optional */ } break;
         case 'about-previews':
           showBalloon('About previews', 'Spotify plays full songs here if you are logged in to Spotify in this browser. Otherwise it plays a 30-second preview of each one.', 9000);
@@ -859,6 +881,17 @@ export default {
       let site = null;
       try { site = await ctx.site; } catch (_) { /* use defaults */ }
       st.playlistId = parsePlaylistId(site && site.settings && site.settings.spotifyPlaylist) || DEFAULT_PLAYLIST;
+      if (!st.playlistId) {
+        st.mode = 'unconfigured';
+        st.data = null;
+        st.tracks = [];
+        els.wait.textContent = 'Spotify player ready — configure a playlist URL in /admin → Settings → Music.';
+        renderHeader();
+        renderTable();
+        renderNow();
+        root.dataset.state = st.mode;
+        return;
+      }
       const apiP = loadIFrameAPI();
       apiP.catch(() => {}); // handled below
       const data = await loadPlaylist(st.playlistId);

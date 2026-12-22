@@ -53,10 +53,32 @@ export default async function handler(req, res) {
       }
       if (limited) return undefined;
       entry = { ...fresh, ok: auto, ipHash: who };
-      return { entries: [entry, ...entries].slice(0, LIMITS.gbEntries) };
+      // Protect approved entries from being evicted by a flood of unapproved spam.
+      const pending = entries.filter((e) => !e.ok && !e.hidden);
+      if (!entry.ok && pending.length >= LIMITS.gbPendingMax) {
+        limited = { error: 'queue_full', retryAfter: 3600 };
+        return undefined;
+      }
+      const next = [entry, ...entries];
+      if (next.length > LIMITS.gbEntries) {
+        const kept = [];
+        for (const item of next) {
+          if (kept.length >= LIMITS.gbEntries) break;
+          if (item.ok === true) kept.push(item);
+        }
+        for (const item of next) {
+          if (kept.length >= LIMITS.gbEntries) break;
+          if (item.ok !== true) kept.push(item);
+        }
+        kept.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+        return { entries: kept };
+      }
+      return { entries: next };
     });
     if (limited) {
-      const message = limited.error === 'slow_down' ? 'You just signed. Give it half a minute before signing again.' : 'You have already signed a few times today. Come back tomorrow.';
+      const message = limited.error === 'slow_down' ? 'You just signed. Give it half a minute before signing again.'
+        : limited.error === 'queue_full' ? 'The guestbook queue is full right now. Please try again later.'
+        : 'You have already signed a few times today. Come back tomorrow.';
       return send(res, 429, { ok: false, ...limited, errors: [message] }, { 'Retry-After': String(limited.retryAfter) });
     }
     send(res, 200, { ok: true, pending: !entry.ok, entry: publicEntry(entry) });

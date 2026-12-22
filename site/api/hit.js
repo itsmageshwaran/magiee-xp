@@ -55,8 +55,9 @@ async function record(req) {
   const apps = Array.isArray(b.apps) ? b.apps.slice(0, 60).filter(isAppId) : [];
   const secs = int(b.secs, 86400);
 
+  const cutoff = now - LIMITS.visitTtlDays * 864e5;
   await updateDoc('visits', EMPTY_VISITS, (doc) => {
-    const visits = listOf(doc, 'visits').filter(Boolean);
+    const visits = listOf(doc, 'visits').filter((x) => x && (x.last || x.ts || 0) >= cutoff);
     let v = visits.find((x) => x.sid === sid);
     if (!v) {
       if (ev !== 'open') return undefined; // unknown visit: ignore

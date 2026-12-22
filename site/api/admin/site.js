@@ -17,6 +17,7 @@ export default async function handler(req, res) {
     send(res, 200, { ok: true, site: r.site, savedAt: new Date().toISOString() });
   } catch (e) {
     console.error('[api/admin/site]', e);
-    send(res, e.code === 'storage_not_configured' ? 503 : 500, { error: e.code || 'save_failed', message: String(e.message || e) });
+    const missing = e.code === 'storage_not_configured';
+    send(res, missing ? 503 : 500, { error: missing ? 'storage_not_configured' : 'save_failed', message: missing ? 'Storage is not configured.' : 'Could not save site data.' });
   }
 }

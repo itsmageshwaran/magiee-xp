@@ -1,18 +1,24 @@
 // Notepad: a plain text window. Ships with Welcome.txt (a short guide for recruiters).
 import { h, setupRoot, menubar, statusbar, msgbox, downloadBlob } from './projects.kit.js';
 
-const WELCOME = (name = 'Kshitiz Mittal', nick = 'Kayzee') => `Welcome to ${nick} XP
+const WELCOME = (name = 'Mageshwaran T', nick = 'Magesh') => `Welcome to ${nick} XP
 ${'='.repeat(`Welcome to ${nick} XP`.length)}
 
-Hi, I'm ${name} ("${nick}"), a PR, content and brand storytelling graduate based in Dundalk, Ireland.
+Hi, I'm ${name} ("${nick}"), a B.Tech CSE undergraduate at SRM University AP (2028)
+focusing on Software Development, Full-Stack, AI / GenAI, and Forward Deployed Engineering.
 
 If you're here to hire, double-click any of these on the desktop:
 
-  My Resume     my full CV, ready to print or save
-  My Projects   campaign, event and brand work
+  My Resume     my CV, ready to inspect, print, or download as PDF
+  My Projects   9 engineering dossiers (RouteIQ, GhostGrid / ATLAS, DSA AI Coach,
+                Healthcare-RAG, FunnelScope, PolicyPilot, ContextMatch,
+                Antarctic Iceberg Forecasting & Navigation, and TrustID)
   Contact Me    send me a message, I'll reply by email
 
-Tip: the Start menu has games. Mines is good for a coffee break.
+Tip: the Start menu has 7 games. Mines is good for a coffee break.
+
+Credits: Built on the original Kayzee XP 3D room and desktop experience
+created by Kshitiz "Kayzee" Mittal (github.com/lefotugrapher), reused with permission.
 
 Thanks for stopping by,
 ${name.split(' ')[0]}
@@ -68,7 +74,7 @@ export default {
         { label: '&Status Bar', checked: () => !status.hidden, action: () => { status.hidden = !status.hidden; } },
       ] },
       { label: '&Help', items: [
-        { label: '&About Notepad', action: () => msgbox(root, { title: 'About Notepad', icon: 'info32', text: 'Notepad, version 1.0\n\nPart of Kayzee XP. Plain text, no fuss.' }) },
+        { label: '&About Notepad', action: () => msgbox(root, { title: 'About Notepad', icon: 'info32', text: 'Notepad, version 1.0\n\nPart of Magesh XP. Plain text, no fuss.' }) },
       ] },
     ], { logo: false });
 

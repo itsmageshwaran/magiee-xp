@@ -15,8 +15,8 @@ const PORT = Number(process.env.PORT) || 7500;
 const envFile = path.join(ROOT, '.env.local');
 if (existsSync(envFile)) { process.loadEnvFile(envFile); console.log('[dev] loaded .env.local'); }
 if (!process.env.ADMIN_PASSWORD) {
-  process.env.ADMIN_PASSWORD = 'kayzee-dev';
-  console.warn('[dev] WARNING: ADMIN_PASSWORD not set, using dev password "kayzee-dev"');
+  process.env.ADMIN_PASSWORD = 'magesh-dev';
+  console.warn('[dev] WARNING: ADMIN_PASSWORD not set, using dev password "magesh-dev"');
 }
 if (!process.env.SESSION_SECRET) {
   process.env.SESSION_SECRET = randomBytes(32).toString('hex');
@@ -39,8 +39,8 @@ const MIME = {
   '.pdf': 'application/pdf', '.txt': 'text/plain; charset=utf-8', '.glb': 'model/gltf-binary', '.wasm': 'application/wasm',
 };
 
-// Never serve these (mirrors what Vercel would not expose as static files).
-const BLOCKED = /(^|\/)\.|^\/(api|node_modules)(\/|$)|^\/package(-lock)?\.json$|^\/vercel\.json$/;
+// Never serve these (mirrors what Vercel would not expose as static files; case-insensitive for Windows NTFS).
+const BLOCKED = /(^|\/)\.|^\/(api|dev|node_modules)(\/|$)|^\/package(-lock)?\.json$|^\/vercel\.json$/i;
 
 function sendText(res, code, msg) {
   res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -52,7 +52,7 @@ async function resolveStatic(urlPath) {
   try { p = decodeURIComponent(urlPath); } catch { return null; }
   if (p.includes('\0') || p.includes('\\')) return null;
   p = path.posix.normalize(p);
-  if (!p.startsWith('/') || p.split('/').includes('..') || BLOCKED.test(p)) return null;
+  if (!p.startsWith('/') || p.split('/').includes('..') || BLOCKED.test(p.toLowerCase())) return null;
   const abs = path.resolve(ROOT, '.' + p);
   if (abs !== ROOT && !abs.startsWith(ROOT + path.sep)) return null;
   // cleanUrls: /x -> /x.html, /dir -> /dir/index.html
@@ -113,9 +113,15 @@ async function handleApi(req, res, url) {
 
 const server = http.createServer(async (req, res) => {
   const t0 = Date.now();
-  const url = new URL(req.url, `http://${req.headers.host || HOST}`);
+  let url;
   try {
-    if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
+    url = new URL(req.url, `http://${req.headers.host || HOST}`);
+  } catch {
+    return sendText(res, 400, 'Bad request');
+  }
+  const lowerPath = url.pathname.toLowerCase();
+  try {
+    if (lowerPath === '/api' || lowerPath.startsWith('/api/')) {
       await handleApi(req, res, url);
     } else {
       if (req.method !== 'GET' && req.method !== 'HEAD') return sendText(res, 405, 'Method not allowed');
@@ -123,12 +129,13 @@ const server = http.createServer(async (req, res) => {
       const file = await resolveStatic(rewrite ? rewrite[1] : url.pathname);
       if (!file) return sendText(res, 404, 'Not found');
       const body = await readFile(file);
+      const isImmutableRoomAsset = /^\/room\/(proj[^/]*\.jpg|push-[^/]*\.mp4|room\.glb|poster\.jpg|og\.jpg)$/i.test(lowerPath);
       const headers = {
         'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
-        'Cache-Control': 'no-cache',
+        'Cache-Control': isImmutableRoomAsset ? 'public, max-age=3600' : 'no-cache',
         'X-Content-Type-Options': 'nosniff',
       };
-      if (url.pathname.startsWith('/admin')) headers['X-Frame-Options'] = 'DENY';
+      if (lowerPath.startsWith('/admin')) headers['X-Frame-Options'] = 'DENY';
       res.writeHead(200, headers);
       res.end(req.method === 'HEAD' ? undefined : body);
     }
@@ -137,8 +144,8 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) sendText(res, e.status || 500, e.status === 413 ? 'Payload too large' : 'Internal error');
     else res.end();
   } finally {
-    if (url.pathname.startsWith('/api/')) console.log(`[dev] ${req.method} ${url.pathname} ${res.statusCode} ${Date.now() - t0}ms`);
+    if (lowerPath.startsWith('/api/')) console.log(`[dev] ${req.method} ${url.pathname} ${res.statusCode} ${Date.now() - t0}ms`);
   }
 });
 
-server.listen(PORT, HOST, () => console.log(`[dev] Kayzee XP on http://${HOST}:${PORT}  (admin: http://${HOST}:${PORT}/admin)`));
+server.listen(PORT, HOST, () => console.log(`[dev] Magesh XP on http://${HOST}:${PORT}  (admin: http://${HOST}:${PORT}/admin)`));

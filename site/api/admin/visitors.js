@@ -4,11 +4,13 @@
 import links from '../_lib/admin-links.js';
 import guestbook from '../_lib/admin-guestbook.js';
 import visits from '../_lib/admin-visits.js';
+import { requireAdmin } from '../_lib/auth.js';
 import { send, query } from '../_lib/http.js';
 
 const KINDS = { links, guestbook, visits };
 
 export default async function handler(req, res) {
+  if (!requireAdmin(req, res)) return;
   const kind = String(query(req).kind || '');
   const h = Object.prototype.hasOwnProperty.call(KINDS, kind) ? KINDS[kind] : null;
   if (!h) return send(res, 404, { error: 'not_found' });
