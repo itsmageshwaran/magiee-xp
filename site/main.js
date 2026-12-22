@@ -17,6 +17,7 @@ import { getSite } from './lib/site.js';
 import { installCursors } from './lib/cursors.js';
 import { createWM } from './wm.js';
 import { createShell } from './shell.js';
+import { createQualityEngine } from './lib/quality.js';
 
 const params = new URLSearchParams(location.search);
 const SHOT = params.has('shot');
@@ -121,7 +122,7 @@ function makeSun(target, extent, mapSize, radius) {
   l.shadow.normalBias = 1.0;
   return l;
 }
-const sun = makeSun(new THREE.Vector3(-60, -160, -650), 1900, 4096, 3);
+const sun = makeSun(new THREE.Vector3(-60, -160, -650), 1900, ROOM ? 2048 : 4096, 3);
 sun.shadow.camera.layers.set(LAYER_SHADOW); // only the cheap shadow proxies are drawn into the shadow map
 scene.add(sun, sun.target);
 const hemi = new THREE.HemisphereLight(0xb4d4ff, 0x40702a, params.has('noamb') ? 0 : Number(params.get('hemi') || 0.16));
@@ -156,7 +157,7 @@ const clouds = CLOUDS.map((c) => {
 const grassU = W.grassUniforms();
 const terrain = W.makeTerrain(grassU);
 scene.add(terrain);
-const GRASS_COUNT = SHOT ? 460000 : PHONE ? Math.round(260000 * Math.min(1, (VW / VH) / 1.6)) : 260000;
+const GRASS_COUNT = SHOT ? 460000 : ROOM ? 160000 : PHONE ? Math.round(260000 * Math.min(1, (VW / VH) / 1.6)) : 260000;
 const grass = W.makeGrass({ count: GRASS_COUNT, camZ: D, uniforms: grassU, halfFov: Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * VW / VH * 1.06 });
 scene.add(grass);
 
@@ -398,7 +399,7 @@ const cursorProxy = makeCursor(proxyMat, true); // casts the cursor's shadow ont
 scene.add(cursorProxy);
 
 // ------------------------------------------------------------------ post: bloom + output (ACES/sRGB) + grain/vignette
-const rt = new THREE.WebGLRenderTarget(VW * DPR, VH * DPR, { type: THREE.HalfFloatType, samples: SHOT ? 0 : 4 });
+const rt = new THREE.WebGLRenderTarget(VW * DPR, VH * DPR, { type: THREE.HalfFloatType, samples: SHOT ? 0 : ROOM ? 2 : 4 });
 const composer = new EffectComposer(renderer, rt);
 composer.setPixelRatio(DPR);
 composer.setSize(VW, VH);
@@ -472,6 +473,8 @@ const stage = {
   sound: Sound, icon: iconImg, site: getSite, handlers,
   iconFrom, selectIcon, setPaused, setHold, setTimeOfDay, setEffects, renderOnce,
   get dpr() { return DPR; },
+  getQuality: () => ({ mode: quality.mode, tier: quality.tier.id, stats: quality.stats }),
+  setQualityMode: (m) => quality.setMode(m),
 };
 
 // ------------------------------------------------------------------ window manager + shell
@@ -520,9 +523,10 @@ function update(t) {
 function renderFx() {
   fxDirty = false;
   fxRenderer.clear();
-  fxRenderer.shadowMap.needsUpdate = true;
-  const groups = wm.fxGroups(); // back to front
   const cursorOn = cursor.visible;
+  // Only re-render the 2048x2048 fx shadow map when the 3D cursor is actually visible (live desktop hides it).
+  if (cursorOn) fxRenderer.shadowMap.needsUpdate = true;
+  const groups = wm.fxGroups(); // back to front
   if (groups.length) {
     fxScene.environmentIntensity = FX_ENV_SLAB; fxHemi.intensity = FX_HEMI_SLAB;
     for (const g of groups) g.visible = false;
@@ -860,14 +864,37 @@ stage.onFrame((now) => {
 stage.getTimeOfDay = () => tod;
 stage.todListeners = stage.todListeners || [];
 
-// ------------------------------------------------------------------ effects (grain / CRT)
+// ------------------------------------------------------------------ effects (grain / CRT) + adaptive quality engine
+let userFx = { grain: true, crt: false };
+let tierShadowHz = 15;
+let tierIdleHalfRate = false;
+function applyTier(tier) {
+  if (SHOT) return;
+  const targetDpr = Math.max(0.7, Math.min(devicePixelRatio, DPR_CAP) * tier.dprScale);
+  setDPR(+(targetDpr.toFixed(2)));
+  bloom.enabled = tier.bloom;
+  grass.count = Math.max(10000, Math.round(GRASS_COUNT * tier.grassScale));
+  tierShadowHz = tier.shadowHz;
+  tierIdleHalfRate = tier.idleHalfRate;
+  finish.uniforms.uGrain.value = (userFx.grain && tier.grain) ? GRAIN : 0;
+  document.getElementById('grain').style.display = (userFx.grain && tier.grain) ? '' : 'none';
+  document.documentElement.classList.toggle('kz-lite', tier.id === 'performance');
+  markShadow();
+}
+const quality = createQualityEngine({
+  isBusy: () => holdCount > 0 || !!todFrom || paused || document.hidden,
+  onChange: (tier) => applyTier(tier),
+});
 function setEffects({ grain, crt }) {
   if (grain !== undefined) {
-    finish.uniforms.uGrain.value = grain ? GRAIN : 0;
-    document.getElementById('grain').style.display = grain ? '' : 'none';
+    userFx.grain = !!grain;
+    const show = userFx.grain && quality.tier.grain;
+    finish.uniforms.uGrain.value = show ? GRAIN : 0;
+    document.getElementById('grain').style.display = show ? '' : 'none';
   }
   if (crt !== undefined) document.documentElement.classList.toggle('kz-crt', !!crt);
 }
+if (!SHOT) applyTier(quality.tier);
 
 // ------------------------------------------------------------------ resize, DPR, visibility
 function applySize(w, h) {
@@ -903,49 +930,30 @@ document.addEventListener('visibilitychange', () => {
   else if (!paused && !rafId) { last = 0; rafId = requestAnimationFrame(loop); }
 });
 
-// frame stats (?fps overlay) + adaptive resolution
-const stats = { frames: 0, acc: 0, win: [], dropped: false, el: null, lastShow: 0, fx0: 0, sh0: 0 };
+// frame stats (?fps overlay) wired to the shared zero-alloc adaptive quality engine
+const stats = { frames: 0, acc: 0, dropped: false, el: null, lastShow: 0, fx0: 0, sh0: 0 };
+const fpsBuf = new Float64Array(120);
+let fpsHead = 0, fpsCount = 0;
 if (FPS) {
   stats.el = document.createElement('div');
   stats.el.id = 'kz-fps';
   document.body.appendChild(stats.el);
 }
-let adaptT = 0;
-// Slower machines: if frames stay slow, step the 3D resolution down (the windows, text and icons are DOM and stay
-// sharp), drop the film-grain overlay on the page, and draw the hill at half rate while nobody is moving the pointer.
-// A machine that keeps up never takes a step, so it looks exactly as before. The grass itself is never touched.
-const LADDER = [1, 0.85, 0.72];
-let slowLevel = 0;
-// How long one frame of the hill really takes on this graphics card (waits for the card to finish). Slow frames alone do
-// not prove a slow card: a browser in low-power mode, or a window in the background, also ticks slowly.
-function gpuCost() {
-  const gl = renderer.getContext(), t = performance.now(), px = new Uint8Array(4);
-  composer.render(); gl.finish(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-  return performance.now() - t;
-}
 function trackFrame(now, dt) {
-  stats.win.push(dt); if (stats.win.length > 120) stats.win.shift();
-  adaptT += dt;
-  if (!SHOT && slowLevel < 4 && adaptT > 3000 && stats.win.length >= 120) {
-    const avg = stats.win.reduce((a, b) => a + b, 0) / stats.win.length;
-    // slow on average AND hardly ever on time (a throttled tab still has bursts of on-time frames) AND the card itself is slow
-    const onTime = stats.win.filter((d) => d < 20).length / stats.win.length;
-    if (avg > 21) {
-      stats.cost = onTime < 0.25 ? Math.min(gpuCost(), gpuCost()) : 0;
-      if (stats.cost > 17) {
-        const next = LADDER.find((d) => d < DPR - 0.01);
-        if (next) setDPR(next);
-        slowLevel++; stats.dropped = true;
-        document.documentElement.classList.add('kz-lite');
-      }
-      stats.win.length = 0; adaptT = 0;      // look again in a few seconds either way
-    }
-  }
+  fpsBuf[fpsHead] = dt;
+  fpsHead = (fpsHead + 1) % 120;
+  if (fpsCount < 120) fpsCount++;
+  if (!SHOT) quality.record(now, dt);
+  stats.dropped = quality.tier.id !== 'high';
   if (stats.el && now - stats.lastShow > 500) {
-    const n = stats.win.length, avg = n ? stats.win.reduce((a, b) => a + b, 0) / n : 0;
-    const sorted = stats.win.slice().sort((a, b) => a - b), p95 = n ? sorted[Math.floor(n * 0.95)] : 0;
-    const secs = (now - stats.lastShow) / 1000;
-    stats.el.textContent = `${(1000 / Math.max(avg, 0.001)).toFixed(0)} fps · ${avg.toFixed(1)} ms (p95 ${p95.toFixed(1)})\nDPR ${DPR}${stats.dropped ? ' (adaptive)' : ''} · draws ${renderer.info.render.calls} · tris ${(renderer.info.render.triangles / 1e6).toFixed(2)}M\nshadow ${((shadowRenders - stats.sh0) / secs).toFixed(0)}/s · fx ${((fxRenders - stats.fx0) / secs).toFixed(0)}/s · grass ${GRASS_COUNT}`;
+    let sum = 0;
+    const tmp = [];
+    for (let i = 0; i < fpsCount; i++) { sum += fpsBuf[i]; tmp.push(fpsBuf[i]); }
+    tmp.sort((a, b) => a - b);
+    const avg = fpsCount ? sum / fpsCount : 0;
+    const p95 = fpsCount ? tmp[Math.floor(fpsCount * 0.95)] : 0;
+    const secs = Math.max(0.001, (now - stats.lastShow) / 1000);
+    stats.el.textContent = `${(1000 / Math.max(avg, 0.001)).toFixed(0)} fps · ${avg.toFixed(1)} ms (p95 ${p95.toFixed(1)})\nDPR ${DPR} · Q:${quality.mode}/${quality.tier.id} · draws ${renderer.info.render.calls} · tris ${(renderer.info.render.triangles / 1e6).toFixed(2)}M\nshadow ${((shadowRenders - stats.sh0) / secs).toFixed(0)}/s · fx ${((fxRenders - stats.fx0) / secs).toFixed(0)}/s · grass ${grass.count}`;
     stats.sh0 = shadowRenders; stats.fx0 = fxRenders; stats.lastShow = now;
   }
   window.__kzStats = stats;
@@ -953,7 +961,6 @@ function trackFrame(now, dt) {
 
 const camTarget = new THREE.Vector3();
 let shadowClock = 0;
-const SHADOW_HZ = 15;
 function loop(now) {
   rafId = requestAnimationFrame(loop);
   const dt = last ? Math.min(100, now - last) : 16.7;
@@ -961,15 +968,20 @@ function loop(now) {
   trackFrame(now, dt);
   simT += dt / 1000;
   const t = T_SHOT + simT;
+  const covered = !todFrom && wm.coversDesktop();
   // icon hover easing
   for (const o of iconObjs) {
     if (o.hover !== o.hoverT) { o.hover += (o.hoverT - o.hover) * Math.min(1, dt / 70); if (Math.abs(o.hover - o.hoverT) < 0.002) o.hover = o.hoverT; }
   }
-  update(t);
-  if (!REDUCED) for (const c of clouds) c.position.x += c.userData.drift * dt / 1000;
-  // icon bob shadows refresh at ~15 Hz (anything else that moves marks the shadow dirty itself)
-  shadowClock += dt;
-  if (shadowClock > 1000 / SHADOW_HZ) { shadowClock = 0; shadowDirty = true; }
+  if (!covered) {
+    update(t);
+    if (!REDUCED) for (const c of clouds) c.position.x += c.userData.drift * dt / 1000;
+    // icon bob shadows refresh at tierShadowHz (skip completely under reduced motion or when covered)
+    if (!REDUCED) {
+      shadowClock += dt;
+      if (shadowClock > 1000 / tierShadowHz) { shadowClock = 0; shadowDirty = true; }
+    }
+  }
   for (const f of frameHooks) f(now, dt);
   // gentle mouse parallax over the desktop; eases back to the crisp rest pose when idle, over UI, or while working a window
   const idle = !ptr.has || now - ptr.t > 1500;
@@ -997,14 +1009,11 @@ function loop(now) {
   if (ptr.moved || camMoving) setHover(ptr.has && !ptr.overUI && !ptr.touch ? pickIcon(ptr.x, ptr.y) : null);
   ptr.moved = false;
   // Where the hill is not seen, or need not move at full speed, it is not drawn:
-  //  - a full-size window covers it (someone is watching a video or reading): nothing to draw at all
-  //  - on the CRT in the room, on a machine that is struggling, or while a video plays in a window: half rate once the
-  //    pointer has been still for two seconds
   if (now - mediaCheck > 500) { mediaCheck = now; mediaOn = false; for (const v of document.getElementsByTagName('video')) if (!v.paused && !v.ended) { mediaOn = true; break; } }
-  const covered = !camMoving && !todFrom && wm.coversDesktop();
-  const eco = (ROOM || slowLevel > 0 || mediaOn) && !camMoving && !todFrom && now - ptr.t > 2000;
+  const skipWorld = !camMoving && covered;
+  const eco = (ROOM || tierIdleHalfRate || mediaOn) && !camMoving && !todFrom && now - ptr.t > 2000;
   halfTick = !halfTick;
-  render(covered || (eco && halfTick));
+  render(skipWorld || (eco && halfTick));
 }
 let halfTick = false, mediaCheck = 0, mediaOn = false;
 

@@ -185,6 +185,7 @@ export function createShell(stage, wm) {
     mount(root, ctx) {
       const fx = effects.get();
       const cur = stage.getTimeOfDay();
+      const q = stage.getQuality ? stage.getQuality() : { mode: 'auto', tier: 'high' };
       root.innerHTML = `<div class="kz-dialog kz-props">
         <fieldset class="xp-groupbox"><legend>Time of day</legend>
           <div class="tod-row">
@@ -195,12 +196,21 @@ export function createShell(stage, wm) {
           <label class="xp-check"><input type="checkbox" name="grain" ${fx.grain ? 'checked' : ''}>Film grain</label><br>
           <label class="xp-check" style="margin-top:6px"><input type="checkbox" name="crt" ${fx.crt ? 'checked' : ''}>CRT scan lines</label>
         </fieldset>
+        <fieldset class="xp-groupbox"><legend>Rendering quality</legend>
+          <label style="display:flex;align-items:center;gap:8px;font-size:11.5px">Mode:
+            <select name="quality" class="xp-input" style="flex:1">
+              ${[['auto', `Auto (now: ${q.tier})`], ['high', 'High'], ['balanced', 'Balanced'], ['performance', 'Performance']].map(([v, l]) => `<option value="${v}" ${q.mode === v ? 'selected' : ''}>${l}</option>`).join('')}
+            </select>
+          </label>
+        </fieldset>
         <div class="kz-dialog-btns"><button class="xp-btn default" data-b="ok">OK</button><button class="xp-btn" data-b="cancel">Cancel</button><button class="xp-btn" data-b="apply">Apply</button></div>
       </div>`;
       const apply = () => {
         const v = root.querySelector('input[name=tod]:checked');
         if (v) stage.setTimeOfDay(v.value);
         effects.set({ grain: root.querySelector('[name=grain]').checked, crt: root.querySelector('[name=crt]').checked });
+        const qs = root.querySelector('select[name=quality]');
+        if (qs && stage.setQualityMode) stage.setQualityMode(qs.value);
       };
       root.querySelector('[data-b=ok]').addEventListener('click', () => { apply(); ctx.close(); });
       root.querySelector('[data-b=cancel]').addEventListener('click', () => ctx.close());
@@ -530,7 +540,18 @@ export function createShell(stage, wm) {
   }
   addEventListener('message', (e) => {
     const d = e.data;
-    if (e.origin !== location.origin || !d || d.kz !== 'open' || typeof d.id !== 'string' || !desktopOn) return;
+    if (e.origin !== location.origin || !d || typeof d !== 'object') return;
+    if (d.kz === 'room-leave') {
+      document.querySelectorAll('video, audio').forEach((m) => { try { m.pause(); } catch (_) {} });
+      dispatchEvent(new CustomEvent('kz-room-leave'));
+      if (desktopCb) desktopCb.hideDesktop();
+      return;
+    }
+    if (d.kz === 'room-enter') {
+      if (desktopOn && desktopCb) desktopCb.showDesktop();
+      return;
+    }
+    if (d.kz !== 'open' || typeof d.id !== 'string' || !desktopOn) return;
     if (d.id === 'browser' && d.args && typeof d.args.projectId === 'string') { openProjectById(d.args.projectId.slice(0, 80)); return; }
     if (!APPS.includes(d.id) && !['games', 'welcome'].includes(d.id)) return;
     openApp(d.id, d.args || undefined);

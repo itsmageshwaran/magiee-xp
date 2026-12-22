@@ -120,7 +120,9 @@ export function createWM(stage) {
         const visible = wins.filter((w) => w.shown && !w.dialog && !w.closing).length;
         if (!visible) cascade = 0;
         const off = (cascade++ % 7) * 26;
-        x = Math.round((vw() - fw) / 2 - 78 + off); y = Math.round((workH() - fh) / 2 - 52 + off);
+        // Center symmetrically on tablets/narrow screens (<1024px) instead of wide-desktop offset (-78).
+        const bias = vw() >= 1024 ? -78 : 0;
+        x = Math.round((vw() - fw) / 2 + bias + off); y = Math.round((workH() - fh) / 2 - (vw() >= 1024 ? 52 : 12) + off);
       }
       this.rect = { x, y, w: Math.round(fw), h: Math.round(fh) };
       this.clampRect(this.rect);
@@ -423,12 +425,14 @@ export function createWM(stage) {
       if (this.closing) return;
       this.closing = true;
       if (!silent) stage.sound.play('close');
+      // Blur immediately so games/timers/audio pause before the 150ms closing animation completes.
+      if (active === this) { this.setActive(false); active = null; }
       const to = this.restPose(); to.s *= 0.94; to.op = 0;
       this.el.style.pointerEvents = 'none';
       const finish = () => this.dispose();
       if (!this.shown || stage.shot || stage.reduced) finish(); else this.animate(this.pose, to, 150, easeIn, finish);
       emit('closing', this);
-      if (active === this) { active = null; focusTop(this); }
+      focusTop(this);
     }
     dispose() {
       if (this.disposed) return;
@@ -445,26 +449,35 @@ export function createWM(stage) {
       stage.markFx(); stage.markShadow(); stage.markCss();
     }
 
-    // ---------------- drag / resize (pointer-captured, integer px)
+    // ---------------- drag / resize (pointer-captured, rAF-coalesced, integer px)
     startDrag(e) {
       if (e.button !== 0 || e.target.closest('.cap') || this.state === 'max') return;
       e.preventDefault();
       const tb = e.currentTarget;
       tb.setPointerCapture(e.pointerId);
       const sx = e.clientX, sy = e.clientY, r0 = { ...this.rect };
+      let pending = null, raf = 0;
       this.dragging = true; hold(true);
       document.documentElement.classList.add('kz-dragging');
-      const move = (ev) => {
-        this.rect.x = Math.round(r0.x + ev.clientX - sx); this.rect.y = Math.round(r0.y + ev.clientY - sy);
+      const flush = () => {
+        raf = 0;
+        if (!pending) return;
+        this.rect.x = Math.round(r0.x + pending.x - sx); this.rect.y = Math.round(r0.y + pending.y - sy);
+        pending = null;
         this.clampRect(this.rect);
         if (!this.anim) this.applyPose(this.restPose());
       };
+      const move = (ev) => {
+        pending = { x: ev.clientX, y: ev.clientY };
+        if (!raf) raf = requestAnimationFrame(flush);
+      };
       const up = () => {
-        tb.removeEventListener('pointermove', move); tb.removeEventListener('pointerup', up); tb.removeEventListener('pointercancel', up);
+        if (raf) { cancelAnimationFrame(raf); flush(); }
+        tb.removeEventListener('pointermove', move); tb.removeEventListener('pointerup', up); tb.removeEventListener('pointercancel', up); tb.removeEventListener('lostpointercapture', up);
         this.dragging = false; hold(false);
         document.documentElement.classList.remove('kz-dragging');
       };
-      tb.addEventListener('pointermove', move); tb.addEventListener('pointerup', up); tb.addEventListener('pointercancel', up);
+      tb.addEventListener('pointermove', move); tb.addEventListener('pointerup', up); tb.addEventListener('pointercancel', up); tb.addEventListener('lostpointercapture', up);
     }
     startResize(e, dir) {
       if (e.button !== 0 || this.state === 'max') return;
@@ -473,10 +486,14 @@ export function createWM(stage) {
       const g = e.currentTarget;
       g.setPointerCapture(e.pointerId);
       const sx = e.clientX, sy = e.clientY, r0 = { ...this.rect };
+      let pending = null, raf = 0;
       this.resizing = true; hold(true);
       document.documentElement.classList.add('kz-dragging');
-      const move = (ev) => {
-        const dx = Math.round(ev.clientX - sx), dy = Math.round(ev.clientY - sy);
+      const flush = () => {
+        raf = 0;
+        if (!pending) return;
+        const dx = Math.round(pending.x - sx), dy = Math.round(pending.y - sy);
+        pending = null;
         let { x, y, w, h } = r0;
         if (dir.includes('e')) w = r0.w + dx;
         if (dir.includes('s')) h = r0.h + dy;
@@ -488,12 +505,17 @@ export function createWM(stage) {
         this.rect = { x, y, w, h };
         this.applySize();
       };
+      const move = (ev) => {
+        pending = { x: ev.clientX, y: ev.clientY };
+        if (!raf) raf = requestAnimationFrame(flush);
+      };
       const up = () => {
-        g.removeEventListener('pointermove', move); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up);
+        if (raf) { cancelAnimationFrame(raf); flush(); }
+        g.removeEventListener('pointermove', move); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up); g.removeEventListener('lostpointercapture', up);
         this.resizing = false; hold(false);
         document.documentElement.classList.remove('kz-dragging');
       };
-      g.addEventListener('pointermove', move); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
+      g.addEventListener('pointermove', move); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up); g.addEventListener('lostpointercapture', up);
     }
   }
 
