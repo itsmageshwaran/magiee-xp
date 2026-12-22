@@ -744,7 +744,7 @@ export default {
     pauseBtn.addEventListener('click', () => { snd('click'); action('pause'); });
     const outside = (e) => {
       if (openMenu && !openMenu.contains(e.target)) setMenu(null);
-      if (!root.contains(e.target) && state === 'play') setPaused(true); // a click elsewhere holds the wire
+      if (!host.contains(e.target) && state === 'play') setPaused(true); // a click elsewhere holds the wire
     };
     document.addEventListener('pointerdown', outside, true);
 
@@ -763,7 +763,7 @@ export default {
       if (t && t.nodeType === 1 && t !== document.body && t !== document.documentElement && !host.contains(t)) return;
       if (t && t !== inp && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       const k = e.key;
-      if (k === 'F2') { e.preventDefault(); newGame(true); return; }
+      if (k === 'F2') { e.preventDefault(); setMenu(null); newGame(true); return; }
       if (e.isComposing || e.keyCode === 229) return; // soft keyboards: the characters arrive through the input events
       if (openMenu) { if (k === 'Escape') { e.preventDefault(); setMenu(null); } return; }
       if (!modal.hidden) {

@@ -295,10 +295,11 @@ export default {
       for (let i = 0; i < 4; i++) if (canFound(card, i)) { doMove([card], m.loc.pile, 'f' + i); return true; }
       return false;
     }
-    let autoT = 0;
+    let autoT = 0, finishT = 0, lawnRaf = 0, disposed = false;
+    const flyTimers = new Set();
     function afterMove() {
       clearTimeout(autoT);
-      if (found.every((p) => p.length === 13)) { autoT = setTimeout(win, 260); return; }
+      if (found.every((p) => p.length === 13)) { autoT = setTimeout(() => { if (!disposed && found.every((p) => p.length === 13)) win(); }, 260); return; }
       autoT = setTimeout(() => {
         // auto-move aces
         const cands = [top(waste), ...tab.map(top)].filter((c) => c && c.up && c.r === 1);
@@ -326,14 +327,14 @@ export default {
             src.pop(); found[fi].push(c);
             score += from === 'waste' ? 10 : 10; moves++;
             fly(c); layout(true); status(); idle = 0;
-            setTimeout(step, 85); return;
+            clearTimeout(finishT); finishT = setTimeout(step, 85); return;
           }
         }
         if ((stock.length || waste.length) && idle < 60) { // dig through the stock
           idle++;
           if (!stock.length) { stock = waste.reverse(); waste = []; stock.forEach((c) => { c.up = false; }); }
           for (let k = 0; k < drawN && stock.length; k++) { const c = stock.pop(); c.up = true; waste.push(c); }
-          layout(true); setTimeout(step, 85); return;
+          layout(true); clearTimeout(finishT); finishT = setTimeout(step, 85); return;
         }
         finishing = false; status('No more automatic moves');
       };
@@ -367,8 +368,13 @@ export default {
       if (nUp > 1 && (nUp - 1) * up > room) up = Math.max(Math.round(g.ch * 0.11), Math.floor(room / (nUp - 1)));
       return { down, up };
     }
-    let flying = new Set();
-    function fly(c) { flying.add(c); c.el.classList.add('sl-fly'); setTimeout(() => { flying.delete(c); c.el.classList.remove('sl-fly'); }, 260); }
+    let flying = new Map();
+    function fly(c) {
+      const old = flying.get(c); if (old) { clearTimeout(old); flyTimers.delete(old); }
+      c.el.classList.add('sl-fly');
+      const t = setTimeout(() => { flyTimers.delete(t); flying.delete(c); if (!disposed) c.el.classList.remove('sl-fly'); }, 260);
+      flying.set(c, t); flyTimers.add(t);
+    }
     function place(c, x, y, z) {
       c.x = x; c.y = y;
       c.el.style.transform = `translate(${x}px, ${y}px)`;
@@ -491,11 +497,15 @@ export default {
       const t = elapsed();
       if (t >= 30) score += Math.round(700000 / t);
       status('You won!');
-      const st = lsGet(LS_STATS, { wins: 0, best: 0 }); st.wins++; st.best = Math.max(st.best, score); lsSet(LS_STATS, st);
+      const st = lsGet(LS_STATS, { wins: 0, best: 0 });
+      const prevBest = Number.isFinite(Number(st.best)) && Number(st.best) > 0 ? Number(st.best) : 0;
+      st.wins = (Number(st.wins) || 0) + 1; st.best = Math.max(prevBest, score); lsSet(LS_STATS, st);
+      status(`You won! · Wins: ${st.wins} · Best: ${st.best}`);
       ctx.sound && ctx.sound('ding');
       board.classList.add('sl-won');
       lawn = document.createElement('div'); lawn.className = 'sl-lawn'; board.appendChild(lawn);
-      requestAnimationFrame(() => lawn.classList.add('in'));
+      cancelAnimationFrame(lawnRaf);
+      lawnRaf = requestAnimationFrame(() => { if (lawn && !disposed) lawn.classList.add('in'); });
       const g = geo, W = g.W, H = g.H, lawnH = Math.round(Math.min(H * 0.3, g.ch * 1.1));
       lawn.style.height = lawnH + 'px';
       const order = [];
@@ -588,7 +598,8 @@ export default {
       if (t && openMenu && openMenu !== t.parentElement) setMenu(t.parentElement);
     });
     menubar.addEventListener('click', (e) => { const b = e.target.closest('.sl-drop button'); if (b && !b.disabled) { setMenu(null); action(b.dataset.a); } });
-    const outside = (e) => { if (openMenu && !openMenu.contains(e.target)) setMenu(null); if (!root.contains(e.target)) focused = false; };
+    const host = () => root.closest('.kz-win') || root;
+    const outside = (e) => { if (openMenu && !openMenu.contains(e.target)) setMenu(null); if (!host().contains(e.target)) focused = false; };
     document.addEventListener('pointerdown', outside, true);
     function action(a) {
       if (a === 'deal') newGame();
@@ -613,9 +624,10 @@ export default {
     let focused = false;
     const onKey = (e) => {
       if (!focused) return;
+      if (e.key === 'Escape') { setMenu(null); modal.hidden = true; return; }
+      if (!modal.hidden) return;
       if (e.key === 'F2') { e.preventDefault(); newGame(); }
-      else if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); undo(); }
-      else if (e.key === 'Escape') { setMenu(null); modal.hidden = true; }
+      else if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); clearTimeout(autoT); undo(); }
     };
     window.addEventListener('keydown', onKey);
     root.addEventListener('pointerdown', () => { focused = true; });
@@ -646,7 +658,10 @@ export default {
       onFocus() { focused = true; },
       onBlur() { focused = false; setMenu(null); },
       unmount() {
-        clearInterval(timerId); clearTimeout(autoT); cancelAnimationFrame(winRaf); finishing = false; winAnim = null;
+        disposed = true;
+        clearInterval(timerId); clearTimeout(autoT); clearTimeout(finishT);
+        flyTimers.forEach((t) => clearTimeout(t)); flyTimers.clear();
+        cancelAnimationFrame(winRaf); cancelAnimationFrame(lawnRaf); finishing = false; winAnim = null;
         ro.disconnect();
         window.removeEventListener('keydown', onKey);
         document.removeEventListener('pointerdown', outside, true);

@@ -1004,7 +1004,8 @@ export default {
       if (b.blur) b.blur();
       if (!b.classList.contains('dis')) action(b.dataset.a);
     });
-    const outside = (e) => { if (openMenu && !openMenu.contains(e.target)) setMenu(null); if (!root.contains(e.target)) setFocus(false); };
+    const host = () => root.closest('.kz-win') || root;
+    const outside = (e) => { if (openMenu && !openMenu.contains(e.target)) setMenu(null); if (!host().contains(e.target)) setFocus(false); };
     document.addEventListener('pointerdown', outside, true);
 
     const savePref = () => lsSet(LS_PREF, { level, hints, first });
@@ -1069,18 +1070,18 @@ export default {
     const onKey = (e) => {
       if (!focused || e.defaultPrevented) return;
       const t = e.target;
-      if (t && t !== document.body && !root.contains(t) && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || '')) return;
+      if (t && t !== document.body && !root.contains(t) && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || '') || t.isContentEditable)) return;
       if (!modal.hidden) {
         if (e.key === 'Escape') { modal.hidden = true; e.preventDefault(); }
-        else if (e.key === 'Enter') { const b = modal.querySelector('.rv-btn.default'); if (b) { b.click(); e.preventDefault(); } }
+        else if (e.key === 'Enter' && !e.repeat) { const b = modal.querySelector('.rv-btn.default'); if (b) { b.click(); e.preventDefault(); } }
         return;
       }
       const mod = e.ctrlKey || e.metaKey;
-      if (e.key === 'F2') { e.preventDefault(); newGame(); }
+      if (e.key === 'F2') { e.preventDefault(); if (!e.repeat) { setMenu(null); newGame(); } }
       else if (e.key === 'Escape') { if (openMenu) setMenu(null); }
-      else if (mod && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); undo(); }
+      else if (mod && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); if (!e.repeat) undo(); }
       else if (mod || e.altKey) return;
-      else if (e.key === 'Backspace') { e.preventDefault(); undo(); }
+      else if (e.key === 'Backspace') { e.preventDefault(); if (!e.repeat) undo(); }
       else if (e.key === 'h' || e.key === 'H') { e.preventDefault(); setHints(!hints); }
       else if (ARROWS[e.key]) {
         e.preventDefault(); skipAnims();
@@ -1088,7 +1089,7 @@ export default {
         if (kbd) { const x = Math.max(0, Math.min(7, (cursor & 7) + dx)), y = Math.max(0, Math.min(7, (cursor >> 3) + dy)); cursor = y * 8 + x; }
         kbd = true; draw();
       } else if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
-        e.preventDefault(); skipAnims();
+        e.preventDefault(); if (e.repeat) return; skipAnims();
         if (!kbd) { kbd = true; draw(); } else playerMove(cursor);
       }
     };

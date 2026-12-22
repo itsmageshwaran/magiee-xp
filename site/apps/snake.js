@@ -599,7 +599,7 @@ export default {
     // ---------------------------------------------------------------- pointer input: swipe, d-pad, overlay, sun
     let swipe = null;
     stage.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'mouse' || (e.target.closest && e.target.closest('button'))) return;
+      if (openMenu || e.pointerType === 'mouse' || (e.target.closest && e.target.closest('button'))) return;
       swipe = { id: e.pointerId, x: e.clientX, y: e.clientY };
     });
     stage.addEventListener('pointermove', (e) => {
@@ -745,7 +745,7 @@ export default {
     return {
       onResize() { fit(); draw(); drawHead(); },
       onFocus() { focused = true; },
-      onBlur() { focused = false; setMenu(null); setPaused(true); },
+      onBlur() { focused = false; setMenu(null); clearTimeout(dingT); setPaused(true); },
       unmount() {
         disposed = true;
         cancelAnimationFrame(raf); raf = 0;

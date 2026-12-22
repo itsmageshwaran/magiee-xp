@@ -656,7 +656,7 @@ export default {
       touchLaunch = state === 'ready';
     }
     function onMove(e) {
-      if (e.pointerType === 'mouse') { if (focused && !paused) target = logicalX(e); }
+      if (e.pointerType === 'mouse') { if (focused && !paused && root.contains(e.target)) target = logicalX(e); }
       else if (e.pointerId === touchId && !paused) target = logicalX(e);
     }
     function onUp(e) {
@@ -676,9 +676,9 @@ export default {
       if (!modal.hidden) return;
       const k = e.key;
       if (k === 'F2') { e.preventDefault(); autoPaused = false; setMenu(null, true); newGame(); }
-      else if (k === 'Escape') { if (openMenu) setMenu(null); }
+      else if (k === 'Escape') { if (openMenu) setMenu(null); else if (state === 'play') setPaused(!paused); }
       else if (k === 'p' || k === 'P') { e.preventDefault(); if (openMenu) { autoPaused = false; setMenu(null, true); } else setPaused(!paused); }
-      else if (k === ' ' || e.code === 'Space') { e.preventDefault(); if (!e.repeat) primary(); }
+      else if (k === ' ' || e.code === 'Space') { if (e.target && e.target.closest && e.target.closest('button')) return; e.preventDefault(); if (!e.repeat) primary(); }
       else if (k === 'ArrowLeft' || k === 'a' || k === 'A') { e.preventDefault(); keys.l = true; }
       else if (k === 'ArrowRight' || k === 'd' || k === 'D') { e.preventDefault(); keys.r = true; }
     };
@@ -719,7 +719,8 @@ export default {
       if (!b) return;
       setMenu(null, true); action(b.dataset.a);
     });
-    const outside = (e) => { if (openMenu && !openMenu.contains(e.target)) setMenu(null); if (!root.contains(e.target)) setFocus(false); };
+    const host = () => root.closest('.kz-win') || root;
+    const outside = (e) => { if (openMenu && !openMenu.contains(e.target)) setMenu(null); if (!host().contains(e.target)) setFocus(false); };
     document.addEventListener('pointerdown', outside, true);
 
     function action(a) {

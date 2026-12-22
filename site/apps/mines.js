@@ -244,14 +244,17 @@ export default {
     let cs = 24, dpr = 1, sprites = null, spriteKey = '';
     let mood = 'smile', sunPressed = false;
     let press = null; // { i, chord }
+    let winT = 0, lvlRaf = 0, disposed = false, pausedAt = 0;
     const variants = [];
 
     function newGame() {
       const d = dims(); C = d.c; Rw = d.r; M = d.m;
       const n = C * Rw;
       mine = new Uint8Array(n); adj = new Uint8Array(n); open = new Uint8Array(n); mark = new Uint8Array(n);
-      opened = 0; flags = 0; state = 'ready'; exploded = -1; elapsed = 0; first = true; press = null;
+      opened = 0; flags = 0; state = 'ready'; exploded = -1; elapsed = 0; first = true; press = null; pausedAt = 0;
       clearInterval(timerId); timerId = 0;
+      clearTimeout(winT); winT = 0;
+      if (touch) { clearTimeout(touch.timer); touch = null; }
       const r = rng((Math.random() * 1e9) | 0);
       variants.length = 0; for (let i = 0; i < n; i++) variants.push((r() * 20) | 0);
       mood = 'smile';
@@ -313,7 +316,8 @@ export default {
       ctx.sound && ctx.sound('ding');
       if (level !== 'custom') {
         const best = lsGet(LS_BEST, {});
-        if (!best[level] || elapsed < best[level]) { best[level] = elapsed; lsSet(LS_BEST, best); setTimeout(() => showBest(true), 450); }
+        const prev = Number(best[level]);
+        if (!Number.isFinite(prev) || prev <= 0 || elapsed < prev) { best[level] = elapsed; lsSet(LS_BEST, best); clearTimeout(winT); winT = setTimeout(() => { if (!disposed && state === 'won') showBest(true); }, 450); }
       }
     }
 
@@ -494,7 +498,8 @@ export default {
       if (!b) return;
       setMenu(null); action(b.dataset.a);
     });
-    const outside = (e) => { if (openMenu && !openMenu.contains(e.target)) setMenu(null); if (!root.contains(e.target)) setFocus(false); };
+    const host = () => root.closest('.kz-win') || root;
+    const outside = (e) => { if (openMenu && !openMenu.contains(e.target)) setMenu(null); if (!host().contains(e.target)) setFocus(false); };
     document.addEventListener('pointerdown', outside, true);
 
     function savePref() { lsSet(LS_PREF, { level, custom, marks }); }
@@ -504,7 +509,8 @@ export default {
       const rs = ctx.resize || ctx.setSize || ctx.requestSize;
       if (rs) try { rs.call(ctx, w, h); } catch { /* core may refuse */ }
       newGame();
-      requestAnimationFrame(() => { fit(); refresh(); });
+      cancelAnimationFrame(lvlRaf);
+      lvlRaf = requestAnimationFrame(() => { if (!disposed) { fit(); refresh(); } });
     }
     function action(a) {
       if (a === 'new') newGame();
@@ -564,9 +570,18 @@ export default {
     function setFocus(v) { focused = v; }
     const onKey = (e) => {
       if (!focused) return;
-      if (e.key === 'F2') { e.preventDefault(); newGame(); }
-      else if (e.key === 'Escape' && openMenu) setMenu(null);
+      if (e.key === 'F2' && modal.hidden) { e.preventDefault(); newGame(); }
+      else if (e.key === 'Escape') { if (!modal.hidden) modal.hidden = true; else if (openMenu) setMenu(null); }
     };
+    const pauseClock = () => { if (state === 'play' && !pausedAt) { pausedAt = performance.now(); clearInterval(timerId); timerId = 0; } };
+    const resumeClock = () => {
+      if (state === 'play' && pausedAt && !document.hidden) {
+        startT += performance.now() - pausedAt; pausedAt = 0;
+        if (!timerId) timerId = setInterval(() => { elapsed = Math.min(999, Math.floor((performance.now() - startT) / 1000) + 1); drawHead(); }, 250);
+      }
+    };
+    const onVis = () => (document.hidden ? pauseClock() : (focused && resumeClock()));
+    document.addEventListener('visibilitychange', onVis);
     window.addEventListener('keydown', onKey);
     root.addEventListener('pointerdown', () => setFocus(true));
 
@@ -584,11 +599,13 @@ export default {
 
     return {
       onResize() { fit(); refresh(); },
-      onFocus() { setFocus(true); },
-      onBlur() { setFocus(false); setMenu(null); },
+      onFocus() { setFocus(true); resumeClock(); },
+      onBlur() { setFocus(false); setMenu(null); press = null; if (touch) { clearTimeout(touch.timer); touch = null; } pauseClock(); },
       unmount() {
-        clearInterval(timerId); ro.disconnect();
+        disposed = true;
+        clearInterval(timerId); clearTimeout(winT); cancelAnimationFrame(lvlRaf); ro.disconnect();
         if (touch) clearTimeout(touch.timer);
+        document.removeEventListener('visibilitychange', onVis);
         window.removeEventListener('keydown', onKey);
         document.removeEventListener('pointerdown', outside, true);
         delete root._kzMines;

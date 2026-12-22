@@ -108,6 +108,8 @@ function makeSim(hooks) {
   }
   function startGame() {
     g.score = 0; g.ball = 1; g.lanes = [0, 0]; g.orbitLit = 0;
+    g.drainAt = 0; g.resetTargetsAt = 0; g.orbitA = 0; g.orbitB = 0; g.lastLane = -1;
+    flL.held = false; flR.held = false; g.pulling = false; g.plunger = 0;
     newBall(); fire('start');
   }
   function launch() {
@@ -540,14 +542,14 @@ export default {
     }
 
     // ---------------------------------------------------------------- simulation + rules
-    let msg = null; // { lines, until }
+    let msg = null, overAt = 0; // { lines, until }
     const vis = { slingKick: [0, 0], laneFlash: [0, 0], launchFx: 0 };
     const sim = makeSim({
       msg: (lines, dur) => { msg = { lines, until: sim.g.t + dur }; },
       bumper: (b) => blip('bump'), sling: (s) => { vis.slingKick[s === 'L' ? 0 : 1] = 1; blip('sling'); },
       target: () => blip('target'), launch: () => blip('launch'), 'flip-hit': () => {},
       sound: (n) => blip(n),
-      lane: (s) => { vis.laneFlash[s] = 1; }, hi: () => lsSet(LS_HI, sim.g.hi), over: () => {}, start: () => {}, enter: () => {},
+      lane: (s) => { vis.laneFlash[s] = 1; }, hi: () => lsSet(LS_HI, sim.g.hi), over: () => { overAt = performance.now(); }, start: () => {}, enter: () => {},
     });
     sim.g.hi = +lsGet(LS_HI, 0) || 0;
     const { g, ball, flL, flR, L } = sim;
@@ -874,25 +876,28 @@ export default {
     function setPaused(v) {
       if (paused === v) return;
       paused = v;
-      if (v) { flL.held = flR.held = false; g.pulling = false; }
+      if (v) { flL.held = flR.held = false; g.pulling = false; ptrs.clear(); }
       view.classList.toggle('paused', v && g.state !== 'attract' && g.state !== 'over');
       dmd.force(); renderOnce(); if (!v) kick();
     }
-    const onVis = () => { if (document.hidden) setPaused(true); };
+    const onVis = () => { if (document.hidden) setPaused(true); else if (g.state === 'attract' || g.state === 'over') setPaused(false); };
     document.addEventListener('visibilitychange', onVis);
 
     // ---------------------------------------------------------------- controls
     const keys = { L: new Set(['KeyZ', 'ShiftLeft', 'ArrowLeft']), R: new Set(['Slash', 'ShiftRight', 'ArrowRight']), P: new Set(['Space', 'ArrowDown']) };
     function startOrResume() {
       if (paused) { setPaused(false); return true; }
+      if (g.state === 'over' && performance.now() - overAt < 500) return true;
       if (g.state === 'attract' || g.state === 'over') { msg = null; sim.startGame(); hint.classList.add('gone'); kick(); return true; }
       return false;
     }
     const onKeyDown = (e) => {
       if (!focused || !modal.hidden) return;
+      if (e.key === 'Escape' && openMenu) { setMenu(null); return; }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const c = e.code;
       if (c === 'F2') { e.preventDefault(); msg = null; setPaused(false); sim.startGame(); hint.classList.add('gone'); kick(); return; }
-      if (c === 'KeyP' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); if (g.state !== 'attract' && g.state !== 'over') setPaused(!paused); return; }
+      if (c === 'KeyP') { e.preventDefault(); if (g.state !== 'attract' && g.state !== 'over') setPaused(!paused); return; }
       if (keys.L.has(c) || keys.R.has(c) || keys.P.has(c) || c === 'Enter') {
         e.preventDefault();
         if (e.repeat) return;
@@ -941,7 +946,7 @@ export default {
       else if (p.plunge) g.plunger = 0;
       holdSide();
     };
-    glc.addEventListener('pointerup', ptrUp); glc.addEventListener('pointercancel', ptrUp);
+    glc.addEventListener('pointerup', ptrUp); glc.addEventListener('pointercancel', ptrUp); glc.addEventListener('lostpointercapture', ptrUp);
     glc.addEventListener('contextmenu', (e) => e.preventDefault());
 
     // ---------------------------------------------------------------- menus
@@ -954,7 +959,8 @@ export default {
     menubar.addEventListener('pointerdown', (e) => { const t = e.target.closest('.pb-mtitle'); if (t) { e.preventDefault(); setMenu(openMenu === t.parentElement ? null : t.parentElement); } });
     menubar.addEventListener('pointerover', (e) => { const t = e.target.closest('.pb-mtitle'); if (t && openMenu && openMenu !== t.parentElement) setMenu(t.parentElement); });
     menubar.addEventListener('click', (e) => { const b = e.target.closest('.pb-drop button'); if (b) { setMenu(null); action(b.dataset.a); } });
-    const outside = (e) => { if (openMenu && !openMenu.contains(e.target)) setMenu(null); if (!root.contains(e.target) && focused) { focused = false; if (g.state !== 'attract' && g.state !== 'over') setPaused(true); } };
+    const host = () => root.closest('.kz-win') || root;
+    const outside = (e) => { if (openMenu && !openMenu.contains(e.target)) setMenu(null); if (!host().contains(e.target) && focused) { focused = false; if (g.state !== 'attract' && g.state !== 'over') setPaused(true); } };
     document.addEventListener('pointerdown', outside, true);
     function action(a) {
       if (a === 'new') { msg = null; setPaused(false); sim.startGame(); hint.classList.add('gone'); kick(); }
