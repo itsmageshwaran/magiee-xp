@@ -943,7 +943,6 @@ function trackFrame(now, dt) {
   fpsBuf[fpsHead] = dt;
   fpsHead = (fpsHead + 1) % 120;
   if (fpsCount < 120) fpsCount++;
-  if (!SHOT) quality.record(now, dt);
   stats.dropped = quality.tier.id !== 'high';
   if (stats.el && now - stats.lastShow > 500) {
     let sum = 0;
@@ -1013,6 +1012,7 @@ function loop(now) {
   const skipWorld = !camMoving && covered;
   const eco = (ROOM || tierIdleHalfRate || mediaOn) && !camMoving && !todFrom && now - ptr.t > 2000;
   halfTick = !halfTick;
+  if (!eco && !skipWorld && !SHOT) quality.record(now, dt);
   render(skipWorld || (eco && halfTick));
 }
 let halfTick = false, mediaCheck = 0, mediaOn = false;

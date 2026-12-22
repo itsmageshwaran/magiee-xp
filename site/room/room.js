@@ -854,15 +854,8 @@ addEventListener('resize', () => {
   else if (zoom) { zoom.fovTo = zoom.dir === 'in' ? parkPose().fov : roomFov(); }
   kick();
 });
-// the close-up render streams in behind the scenes; precompile film/depthOnly shaders cleanly during idle
-function precompileZoom() {
-  if (precompileZoom.done) return; precompileZoom.done = true;
-  try {
-    const prevVis = film.visible;
-    film.visible = true; renderer.compile(scene, camera); film.visible = prevVis;
-  } catch (_) {}
-}
-loadTex('/room/projB.jpg').then((t) => { roomMat.uniforms.tB.value = t; roomMat.uniforms.uHasB.value = 1; precompileZoom(); kick(); }).catch(() => {});
+// Only trigger precompilation after a short idle delay so initial paint stays instant.
+loadTex('/room/projB.jpg').then((t) => { roomMat.uniforms.tB.value = t; roomMat.uniforms.uHasB.value = 1; kick(); }).catch(() => {});
 setTimeout(loadOff, 4000);
 setTimeout(loadFilm, 1200);
 setTimeout(() => radio.warm(), 6000);      // fetch the station list ahead of the first click on the radio
@@ -935,9 +928,11 @@ function frame(now) {
   if (document.hidden) { running = false; return; }
   // while the room just sits there (no pointer movement, no camera move) the slow drift, dust and twinkle are drawn at
   // half rate: it looks the same and halves the load
-  if (!SHOT && !firstFrame && !zoom && !zoomed && now - lastInput > 1500 && (halfTick = !halfTick)) { roomRaf = requestAnimationFrame(frame); return; }
+  const isIdleHalf = !SHOT && !firstFrame && !zoom && !zoomed && now - lastInput > 1500;
+  if (isIdleHalf && (halfTick = !halfTick)) { roomRaf = requestAnimationFrame(frame); return; }
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  if (!SHOT && !firstFrame) roomQuality.record(now, dt * 1000);
+  // Never feed intentional idle half-rate frame deltas into the adaptive quality engine (prevents false downgrades).
+  if (!SHOT && !firstFrame && !isIdleHalf) roomQuality.record(now, dt * 1000);
   const t = (now - t0) / 1000;
   if (bootT >= 0) { bootT += SHOT ? 6 : dt; power = Math.min(1, power + dt * 1.6); if (SHOT) power = 1; }
   const wasSaver = saver; saver = !zoom && !zoomed && now - lastInput > 45000 && !lane.classList.contains('on') && !lb.classList.contains('on');
