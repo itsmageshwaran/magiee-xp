@@ -461,6 +461,46 @@ function deskToWorld(sx, sy, z, out = deskOut) {
 }
 const desk = { scaleAt: (z) => (D - z) / D };
 
+// ------------------------------------------------------------------ adaptive quality + effects (must precede createShell)
+let userFx = { grain: true, crt: false };
+let tierShadowHz = 15;
+let tierIdleHalfRate = false;
+function setDPR(d) {
+  if (d === DPR) return;
+  DPR = d;
+  renderer.setPixelRatio(d); composer.setPixelRatio(d); composer.setSize(view.w, view.h);
+  fxRenderer.setPixelRatio(d); fxRenderer.setSize(view.w, view.h);
+  finish.uniforms.uDpr.value = d;
+  markFx(); markShadow();
+}
+function applyTier(tier) {
+  if (SHOT) return;
+  const targetDpr = Math.max(0.7, Math.min(devicePixelRatio, DPR_CAP) * tier.dprScale);
+  setDPR(+(targetDpr.toFixed(2)));
+  bloom.enabled = tier.bloom;
+  grass.count = Math.max(10000, Math.round(GRASS_COUNT * tier.grassScale));
+  tierShadowHz = tier.shadowHz;
+  tierIdleHalfRate = tier.idleHalfRate;
+  finish.uniforms.uGrain.value = (userFx.grain && tier.grain) ? GRAIN : 0;
+  document.getElementById('grain').style.display = (userFx.grain && tier.grain) ? '' : 'none';
+  document.documentElement.classList.toggle('kz-lite', tier.id === 'performance');
+  markShadow();
+}
+const quality = createQualityEngine({
+  isBusy: () => holdCount > 0 || !!todFrom || paused || document.hidden,
+  onChange: (tier) => applyTier(tier),
+});
+function setEffects({ grain, crt }) {
+  if (grain !== undefined) {
+    userFx.grain = !!grain;
+    const show = userFx.grain && quality.tier.grain;
+    finish.uniforms.uGrain.value = show ? GRAIN : 0;
+    document.getElementById('grain').style.display = show ? '' : 'none';
+  }
+  if (crt !== undefined) document.documentElement.classList.toggle('kz-crt', !!crt);
+}
+if (!SHOT) applyTier(quality.tier);
+
 // ------------------------------------------------------------------ stage API (wm.js / shell.js)
 const frameHooks = new Set();
 const handlers = { openIcon: null, desktopMenu: null, desktopClick: null, iconMenu: null };
@@ -864,38 +904,6 @@ stage.onFrame((now) => {
 stage.getTimeOfDay = () => tod;
 stage.todListeners = stage.todListeners || [];
 
-// ------------------------------------------------------------------ effects (grain / CRT) + adaptive quality engine
-let userFx = { grain: true, crt: false };
-let tierShadowHz = 15;
-let tierIdleHalfRate = false;
-function applyTier(tier) {
-  if (SHOT) return;
-  const targetDpr = Math.max(0.7, Math.min(devicePixelRatio, DPR_CAP) * tier.dprScale);
-  setDPR(+(targetDpr.toFixed(2)));
-  bloom.enabled = tier.bloom;
-  grass.count = Math.max(10000, Math.round(GRASS_COUNT * tier.grassScale));
-  tierShadowHz = tier.shadowHz;
-  tierIdleHalfRate = tier.idleHalfRate;
-  finish.uniforms.uGrain.value = (userFx.grain && tier.grain) ? GRAIN : 0;
-  document.getElementById('grain').style.display = (userFx.grain && tier.grain) ? '' : 'none';
-  document.documentElement.classList.toggle('kz-lite', tier.id === 'performance');
-  markShadow();
-}
-const quality = createQualityEngine({
-  isBusy: () => holdCount > 0 || !!todFrom || paused || document.hidden,
-  onChange: (tier) => applyTier(tier),
-});
-function setEffects({ grain, crt }) {
-  if (grain !== undefined) {
-    userFx.grain = !!grain;
-    const show = userFx.grain && quality.tier.grain;
-    finish.uniforms.uGrain.value = show ? GRAIN : 0;
-    document.getElementById('grain').style.display = show ? '' : 'none';
-  }
-  if (crt !== undefined) document.documentElement.classList.toggle('kz-crt', !!crt);
-}
-if (!SHOT) applyTier(quality.tier);
-
 // ------------------------------------------------------------------ resize, DPR, visibility
 function applySize(w, h) {
   view.w = w; view.h = h;
@@ -907,14 +915,6 @@ function applySize(w, h) {
 }
 // live resize: keep D (so z = 0 stays 1 unit = 1 px) and widen/narrow the FOV instead of re-laying out the world
 if (!SHOT) addEventListener('resize', () => { applySize(innerWidth, innerHeight); wm.onViewport(); });
-function setDPR(d) {
-  if (d === DPR) return;
-  DPR = d;
-  renderer.setPixelRatio(d); composer.setPixelRatio(d); composer.setSize(view.w, view.h);
-  fxRenderer.setPixelRatio(d); fxRenderer.setSize(view.w, view.h);
-  finish.uniforms.uDpr.value = d;
-  markFx(); markShadow();
-}
 
 let paused = true, rafId = 0, last = 0, t0 = performance.now();
 let simT = 0; // seconds of animation time (frozen while paused, so nothing jumps on resume)
