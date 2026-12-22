@@ -1,4 +1,4 @@
-// Solitaire (Klondike) for Magesh XP. Original card faces, a pixel grass-hill card back,
+// Solitaire (Klondike) for Magiee XP. Original card faces, a pixel grass-hill card back,
 // a sunny grass felt and an original "tumble onto the lawn" win animation.
 
 const SUITS = ['S', 'H', 'D', 'C'];
@@ -601,7 +601,7 @@ export default {
         <li><b>Drag</b> cards (or a run of face-up cards) to move them. <b>Double-click</b> a card to send it up.</li>
         <li>Click the deck to turn over ${drawN === 1 ? 'one card' : 'three cards'}. Aces hop up by themselves.</li>
         <li><b>Ctrl+Z</b> undoes, <b>F2</b> deals again.</li></ul>`);
-      else if (a === 'about') dialog('About Solitaire', `<p><b>Solitaire</b> for Magesh XP.</p><p>Original card art and code. A fan homage to the classic patience game; not affiliated with any operating-system vendor.</p>`);
+      else if (a === 'about') dialog('About Solitaire', `<p><b>Solitaire</b> for Magiee XP.</p><p>Original card art and code. A fan homage to the classic patience game; not affiliated with any operating-system vendor.</p>`);
     }
     function dialog(title, html) {
       modal.innerHTML = `<div class="sl-dlg" role="dialog" aria-label="${title}"><div class="sl-dlg-t">${title}</div><div class="sl-dlg-b">${html}</div><div class="sl-dlg-f"><button type="button" class="sl-btn default">OK</button></div></div>`;

@@ -1,8 +1,170 @@
 {
-  "id": "",
-  "name": "",
-  "owner": "",
-  "cover": "",
-  "tracks": [],
-  "note": "Neutral unconfigured snapshot. Add a public Spotify playlist in /admin -> Settings -> Music (original baseline snapshot preserved on main branch)."
+  "id": "0sW1lFBnd9AfoHczP7II6j",
+  "name": "Best of spiderman",
+  "owner": "Pixel",
+  "cover": "https://image-cdn-ak.spotifycdn.com/image/ab67706c0000da84a8ef6b225551e6d583419a8c",
+  "fetchedAt": "2026-12-22T04:11:24.523Z",
+  "tracks": [
+    {
+      "title": "Sunflower - Spider-Man: Into the Spider-Verse",
+      "artists": "Post Malone, Swae Lee",
+      "ms": 158040,
+      "uri": "spotify:track:3KkXRkHbMCARz0aVfEt68P",
+      "preview": "https://p.scdn.co/mp3-preview/801a664529525b366fa6fb8f6cacd5dd83928272"
+    },
+    {
+      "title": "Way Up",
+      "artists": "Jaden",
+      "ms": 153773,
+      "uri": "spotify:track:7cFFhb9Wz2ZXLSpEk2VDKd",
+      "preview": "https://p.scdn.co/mp3-preview/19edc4326a9a7834296b0de338e30bac00e2e79f"
+    },
+    {
+      "title": "Theme (from \"Spider Man\") [Original Television Series]",
+      "artists": "Michael Giacchino",
+      "ms": 39960,
+      "uri": "spotify:track:1tzj2vY4twkNmZ5K3DUOPp",
+      "preview": "https://p.scdn.co/mp3-preview/e04ca184f605c98138ca1f752fdcab9a6e564dc5"
+    },
+    {
+      "title": "Only One Spider-Man",
+      "artists": "Daniel Pemberton",
+      "ms": 133840,
+      "uri": "spotify:track:2R0qk2SAxUELOP1DaMwI0O",
+      "preview": "https://p.scdn.co/mp3-preview/7c395784b147479c86060f6a9c0c5abc8b613913"
+    },
+    {
+      "title": "I'm Spider-Man",
+      "artists": "Hans Zimmer, The Magnificent Six, Pharrell Williams, Johnny Marr",
+      "ms": 60360,
+      "uri": "spotify:track:7D42jUGCSe0BhIco9Pb7TB",
+      "preview": "https://p.scdn.co/mp3-preview/8fb2eb52673baa5557463d156567e7104806f18c"
+    },
+    {
+      "title": "Spider-Man 2 Main Title",
+      "artists": "Danny Elfman",
+      "ms": 201493,
+      "uri": "spotify:track:2v3Ezj7MnwBe3s1VRaUcDt",
+      "preview": "https://p.scdn.co/mp3-preview/acc09cfed12b67b3003a72408a918fe8ba3b00b1"
+    },
+    {
+      "title": "End Credits",
+      "artists": "Danny Elfman",
+      "ms": 114200,
+      "uri": "spotify:track:2Ng3OXpBp34bPBDS6wqxhF",
+      "preview": "https://p.scdn.co/mp3-preview/5b33ad86c69464389eda1f7a1783c9dff0f7d3ff"
+    },
+    {
+      "title": "Spider-Man",
+      "artists": "John Paesano",
+      "ms": 206853,
+      "uri": "spotify:track:3kIdjWDaZ9gs4v2iirkJie",
+      "preview": "https://p.scdn.co/mp3-preview/8870bf6b31e55b46939c09033cf1d0a9d2437f86"
+    },
+    {
+      "title": "Spider-Man Into the Spiderverse Rap",
+      "artists": "Daddyphatsnaps",
+      "ms": 166826,
+      "uri": "spotify:track:5iYnknP2YZdsZpX6H6LJTn",
+      "preview": "https://p.scdn.co/mp3-preview/4a3c7121bf10b52b5050aca75f223b0db053dd89"
+    },
+    {
+      "title": "The Night That The Lights Went Out In NYC",
+      "artists": "The Ataris",
+      "ms": 214160,
+      "uri": "spotify:track:0uAl5eyP3ogYEWEIYW9m4m",
+      "preview": "https://p.scdn.co/mp3-preview/85ab0330914599e6ddb2e1e9f2866875fb8ecbd4"
+    },
+    {
+      "title": "Theme from Spider Man",
+      "artists": "Aerosmith",
+      "ms": 176733,
+      "uri": "spotify:track:6DI4rmGzTvC19mc11pTXMz",
+      "preview": "https://p.scdn.co/mp3-preview/a5bec9e844fa1b90bed7b0021b70ed1f2104b0e4"
+    },
+    {
+      "title": "Invincible",
+      "artists": "Aminé",
+      "ms": 196386,
+      "uri": "spotify:track:6VS7wKwtvL2FvTupYSWZ9e",
+      "preview": "https://p.scdn.co/mp3-preview/13284b5228da932cd43d243f3432f46467cb88c1"
+    },
+    {
+      "title": "Start a Riot",
+      "artists": "Duckwrth, Shaboozey",
+      "ms": 171466,
+      "uri": "spotify:track:6V81K1OcvYgHEnCA6A2Qx9",
+      "preview": "https://p.scdn.co/mp3-preview/041050274339aa15556e43b720bb08ffbb396a5c"
+    },
+    {
+      "title": "Save The Day (feat. Coi Leray & LouGotCash)",
+      "artists": "Ski Mask The Slump God, Jacquees, Coi Leray, LouGotCash",
+      "ms": 178720,
+      "uri": "spotify:track:0vkzRCT7wzqWCFJw5TN1MQ",
+      "preview": "https://p.scdn.co/mp3-preview/708da48cb3dac893c2e5a0fba932838ff85fc265"
+    },
+    {
+      "title": "Scared of the Dark (feat. XXXTENTACION)",
+      "artists": "Lil Wayne, Ty Dolla $ign, XXXTENTACION",
+      "ms": 233000,
+      "uri": "spotify:track:3vWzyGTu6Ovo1GdrcJqH6e",
+      "preview": "https://p.scdn.co/mp3-preview/3f1f3795be0b6747b24ca281f4f9e2560d895c6b"
+    },
+    {
+      "title": "Elevate (feat. Denzel Curry, YBN Cordae, SwaVay, Trevor Rich)",
+      "artists": "DJ Khalil, Denzel Curry, Cordae, SWAVAY, Trevor Rich",
+      "ms": 219400,
+      "uri": "spotify:track:6kiauSlWtddVQx4JwJx51p",
+      "preview": "https://p.scdn.co/mp3-preview/cdbec32df9947bceed94c380d216492eafd26ed4"
+    },
+    {
+      "title": "Home",
+      "artists": "Vince Staples, Richie Kohan",
+      "ms": 211360,
+      "uri": "spotify:track:7pBsquIkbED6W6uSQJGbkn",
+      "preview": "https://p.scdn.co/mp3-preview/c70f1790bc49e398241c81788beb67c182c84f68"
+    },
+    {
+      "title": "Main Title",
+      "artists": "Danny Elfman",
+      "ms": 209906,
+      "uri": "spotify:track:0U6lmEhmRVptZAX7HrauqG",
+      "preview": "https://p.scdn.co/mp3-preview/4e7d3772448eee9c6b61363c96a60cae370584cd"
+    },
+    {
+      "title": "What's Up Danger (with Black Caviar)",
+      "artists": "Blackway, Black Caviar",
+      "ms": 222306,
+      "uri": "spotify:track:5zsHmE2gO3RefVsPyw2e3T",
+      "preview": "https://p.scdn.co/mp3-preview/d75e1f69d2caafd88c626824d0513c466d787f34"
+    },
+    {
+      "title": "Familia (with Anuel Aa, feat. Bantu) - Spider-Man: Into the Spider-Verse",
+      "artists": "Nicki Minaj, Anuel AA, Bantu",
+      "ms": 174893,
+      "uri": "spotify:track:4Uy3kNxW2kB8AEoXljEcth",
+      "preview": "https://p.scdn.co/mp3-preview/3a6a6cf33ab393578f98a5e4e2ebeff2fd8d64d3"
+    },
+    {
+      "title": "Hide (feat. Seezyn)",
+      "artists": "Juice WRLD, Seezyn",
+      "ms": 205800,
+      "uri": "spotify:track:6rz0dTA0PdhXImFV5EjM0w",
+      "preview": "https://p.scdn.co/mp3-preview/0ff1d2328aa76200360ed4d183bdc43a157d0bd0"
+    },
+    {
+      "title": "Memories",
+      "artists": "Thutmose",
+      "ms": 199146,
+      "uri": "spotify:track:2CWOMDYFK4Ef3867nEhnVM",
+      "preview": "https://p.scdn.co/mp3-preview/5cb7bf8d08c5b0626fc3594bf738dda9941c8a6a"
+    },
+    {
+      "title": "Let Go",
+      "artists": "Beau Young Prince",
+      "ms": 177653,
+      "uri": "spotify:track:5F2AuFzEiuAQD0JVNjVJQz",
+      "preview": "https://p.scdn.co/mp3-preview/f166a933a820461502f46ac66403326f546c12eb"
+    }
+  ]
 }

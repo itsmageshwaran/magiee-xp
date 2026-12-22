@@ -18,7 +18,7 @@ function secret() {
   return s && s.length >= 16 ? s : null;
 }
 
-const DEV_PASSWORDS = new Set(['magesh-dev', 'kayzee-dev', 'changeme', 'password', 'admin']);
+const DEV_PASSWORDS = new Set(['magiee-dev', 'magesh-dev', 'kayzee-dev', 'changeme', 'password', 'admin']);
 
 function prodPasswordOk() {
   const pw = process.env.ADMIN_PASSWORD || '';

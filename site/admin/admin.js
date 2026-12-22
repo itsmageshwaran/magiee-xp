@@ -1,4 +1,4 @@
-// Magesh XP Control Panel (admin). Plain ES module, no framework.
+// Magiee XP Control Panel (admin). Plain ES module, no framework.
 import { normalizeUrl, normalizeAssetUrl, toEmbedUrl, detectType, providerName, slugify, spotifyPlaylistId, youtubeId } from './embed.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -14,7 +14,7 @@ const el = (tag, props = {}, ...kids) => {
   for (const kid of kids.flat()) if (kid != null) n.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
   return n;
 };
-const FAKE_HOST = 'http://www.magesh.xp/projects/';
+const FAKE_HOST = 'http://www.magiee.xp/projects/';
 
 // ------------------------------------------------------------------ sprites (from the site's voxel icon set)
 let SPR = null;
@@ -68,7 +68,7 @@ function markDirty() {
   const d = isDirty();
   $('#btn-save').disabled = !d;
   $('#cp-title').textContent = d ? 'Control Panel (unsaved changes)' : 'Control Panel';
-  document.title = (d ? '* ' : '') + 'Control Panel · Magesh XP';
+  document.title = (d ? '* ' : '') + 'Control Panel · Magiee XP';
   renderStatus();
 }
 
@@ -79,14 +79,14 @@ function renderStatus() {
   $('#status-right').textContent = isDirty() ? 'Unsaved changes' : lastSaved ? `Saved ${lastSaved.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'Up to date';
   $('#sp-details').innerHTML = '';
   $('#sp-details').append(
-    el('b', {}, 'Magesh XP'), el('br'),
+    el('b', {}, 'Magiee XP'), el('br'),
     `${n} project${n === 1 ? '' : 's'} (${n - vis} hidden)`, el('br'),
     isDirty() ? el('span', { style: 'color:#a2400e' }, 'You have unsaved changes.') : 'All changes saved.',
   );
 }
 
 // ------------------------------------------------------------------ message box
-function msgbox({ title = 'Magesh XP', text = '', list = null, kind = 'warn', buttons = [{ label: 'OK', value: true, def: true }] }) {
+function msgbox({ title = 'Magiee XP', text = '', list = null, kind = 'warn', buttons = [{ label: 'OK', value: true, def: true }] }) {
   const modal = $('#mb-modal');
   $('#mb-title').textContent = title;
   const ic = $('#mb-icon');
@@ -160,7 +160,7 @@ $('#logon-form').addEventListener('submit', async (e) => {
 });
 
 async function logoff() {
-  if (isDirty() && !(await confirmBox('You have unsaved changes. Log off anyway and lose them?', 'Log off', { title: 'Log Off Magesh XP' }))) return;
+  if (isDirty() && !(await confirmBox('You have unsaved changes. Log off anyway and lose them?', 'Log off', { title: 'Log Off Magiee XP' }))) return;
   await api('/api/admin/logout', { method: 'POST', json: {} });
   site = null; savedJson = '';
   markDirty();
@@ -560,7 +560,7 @@ function liveOk({ status, data }, errEl) {
     : status === 0 ? 'Could not reach the server. Check your connection.'
     : (data.errors && data.errors.join(' ')) || 'The server could not do that. Try again in a moment.';
   if (errEl) errEl.textContent = msg;
-  else msgbox({ title: 'Magesh XP', text: msg, kind: 'error' });
+  else msgbox({ title: 'Magiee XP', text: msg, kind: 'error' });
   return false;
 }
 

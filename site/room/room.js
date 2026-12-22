@@ -1,4 +1,4 @@
-// Magesh XP: the room (built on the original authorized Kayzee XP room scene by Kshitiz Mittal).
+// Magiee XP: the room (built on the original authorized Kayzee XP room scene by Kshitiz Mittal).
 // The look is a film-quality Blender (Cycles) render projected back onto the real 3D geometry from two viewpoints
 // (the seat, and a close-up in front of the monitor), so the camera can drift, push in and park on the CRT.
 import * as THREE from 'three';
@@ -180,8 +180,9 @@ function drawSaver(dt) {
   sv.x += sv.vx * dt; sv.y += sv.vy * dt;
   if (sv.x < 20 || sv.x > 1024 - 380) { sv.vx *= -1; sv.x = Math.max(20, Math.min(1024 - 380, sv.x)); sv.hue = (sv.hue + 67) % 360; }
   if (sv.y < 90 || sv.y > 768 - 40) { sv.vy *= -1; sv.y = Math.max(90, Math.min(768 - 40, sv.y)); sv.hue = (sv.hue + 67) % 360; }
-  g.textAlign = 'left'; g.fillStyle = `hsl(${sv.hue} 90% 62%)`; g.font = 'bold 84px Tahoma, Verdana, sans-serif'; g.fillText('Magesh', sv.x, sv.y);
-  g.font = 'bold 44px Tahoma, Verdana, sans-serif'; g.fillStyle = '#fff'; g.fillText('xp', sv.x + 305, sv.y - 44);
+  g.textAlign = 'left'; g.fillStyle = `hsl(${sv.hue} 90% 62%)`; g.font = 'bold 84px Tahoma, Verdana, sans-serif'; g.fillText('Magiee', sv.x, sv.y);
+  const mw = g.measureText('Magiee').width;
+  g.font = 'bold 44px Tahoma, Verdana, sans-serif'; g.fillStyle = '#fff'; g.fillText('xp', sv.x + mw + 8, sv.y - 44);
 }
 function drawScreen(dt = 0.016) {
   if (saver && bootT > 4) {
@@ -195,8 +196,9 @@ function drawScreen(dt = 0.016) {
   g.fillStyle = '#000'; g.fillRect(0, 0, 1024, 768);
   if (bootT < 0) { scrDirty = false; lastBootDraw = bootT; return; }
   if (bootT < 3.4) {
-    g.fillStyle = '#fff'; g.font = 'bold 120px Tahoma, Verdana, sans-serif'; g.textAlign = 'center'; g.fillText('Magesh', 488, 400);
-    g.fillStyle = '#ff7a1a'; g.font = 'bold 60px Tahoma, Verdana, sans-serif'; g.fillText('xp', 742, 330);
+    g.fillStyle = '#fff'; g.font = 'bold 120px Tahoma, Verdana, sans-serif'; g.textAlign = 'center'; g.fillText('Magiee', 488, 400);
+    const bw = g.measureText('Magiee').width;
+    g.fillStyle = '#ff7a1a'; g.font = 'bold 60px Tahoma, Verdana, sans-serif'; g.textAlign = 'left'; g.fillText('xp', 488 + bw / 2 + 8, 330);
     g.fillStyle = '#fff'; g.font = 'bold 26px Tahoma, Verdana, sans-serif'; g.textAlign = 'left'; g.fillText('Mageshwaran T', 292, 290);
     g.strokeStyle = '#b8b8b8'; g.lineWidth = 3; roundRect(392, 500, 240, 26, 8); g.stroke();
     const p = ((bootT * 0.62) % 1) * 300 - 50;
@@ -687,7 +689,7 @@ function ensureIframe(target) {
   try { localStorage.setItem('kz.seen', '1'); } catch (_) {}
   iframe = document.createElement('iframe');
   fitIframe(parseFloat(crt.style.width), parseFloat(crt.style.height));
-  iframe.src = siteUrl(target); iframe.title = 'Magesh XP portfolio'; iframe.allow = 'autoplay; encrypted-media; fullscreen; clipboard-write';
+  iframe.src = siteUrl(target); iframe.title = 'Magiee XP portfolio'; iframe.allow = 'autoplay; encrypted-media; fullscreen; clipboard-write';
   crt.prepend(iframe);
   setTimeout(() => { if (!siteReady) { siteReady = true; reveal(); } }, 9000);      // never leave the glass waiting for a slow load
 }

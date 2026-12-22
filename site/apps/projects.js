@@ -6,7 +6,7 @@ import {
 
 const TYPE_LABEL = { page: 'Web page', video: 'Video', image: 'Picture' };
 const TYPE_ICON = { page: 'web', video: 'video', image: 'image' };
-const OPENS_IN = { page: 'Opens in Magesh Explorer', video: 'Opens in Media Player', image: 'Opens in the picture viewer' };
+const OPENS_IN = { page: 'Opens in Magiee Explorer', video: 'Opens in Media Player', image: 'Opens in the picture viewer' };
 
 export default {
   id: 'projects',
@@ -59,7 +59,7 @@ export default {
         { label: '&Folder Options...', action: () => msgbox(root, { title: 'Folder Options', icon: 'info32', text: 'Everything in this folder is already arranged just right.' }) },
       ] },
       { label: '&Help', items: [
-        { label: '&About My Projects', action: () => msgbox(root, { title: 'About My Projects', icon: 'info32', text: 'Double-click a project to open its dossier.\nPages open in Magesh Explorer, videos and pictures in Media Player.' }) },
+        { label: '&About My Projects', action: () => msgbox(root, { title: 'About My Projects', icon: 'info32', text: 'Double-click a project to open its dossier.\nPages open in Magiee Explorer, videos and pictures in Media Player.' }) },
       ] },
     ]);
     const tools = toolbar([

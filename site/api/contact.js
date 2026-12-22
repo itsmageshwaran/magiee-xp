@@ -32,7 +32,7 @@ export default async function handler(req, res) {
   if (!rl.ok) return send(res, 429, { ok: false, error: 'too_many_messages', retryAfter: rl.retryAfter }, { 'Retry-After': String(rl.retryAfter) });
   limiter.hit(ip);
 
-  const siteName = oneLine(process.env.SITE_NAME || 'Magesh XP', 60);
+  const siteName = oneLine(process.env.SITE_NAME || 'Magiee XP', 60);
   const key = process.env.RESEND_API_KEY, to = process.env.CONTACT_TO;
   if (key && to) {
     try {

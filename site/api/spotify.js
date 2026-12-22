@@ -91,7 +91,7 @@ export default async function handler(req, res) {
   if (!raw) {
     try { raw = (await getSite()).settings?.spotifyPlaylist || ''; } catch { raw = ''; }
   }
-  if (!raw) raw = process.env.DEFAULT_SPOTIFY_PLAYLIST || '';
+  if (!raw) raw = process.env.DEFAULT_SPOTIFY_PLAYLIST || '0sW1lFBnd9AfoHczP7II6j';
   if (!raw) {
     return send(res, 200, { id: '', name: '', owner: '', cover: '', tracks: [], unconfigured: true }, { 'Cache-Control': 'no-store' });
   }

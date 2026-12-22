@@ -7,7 +7,7 @@ import { requireAdmin } from '../_lib/auth.js';
 import { send, methodNotAllowed, query, fetchT, readCapped } from '../_lib/http.js';
 import { normalizeUrl, toEmbedUrl, detectType, providerName, youtubeId, vimeoId } from '../../admin/embed.js';
 
-const UA = 'Mozilla/5.0 (compatible; MageshXP-preview/1.0)';
+const UA = 'Mozilla/5.0 (compatible; MagieeXP-preview/1.0)';
 
 function ipv4Private(ip) {
   const parts = ip.split('.').map(Number);

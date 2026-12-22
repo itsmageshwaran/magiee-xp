@@ -1,4 +1,4 @@
-# Magesh XP
+# Magiee XP
 
 A personalized developer portfolio for **Mageshwaran T** (B.Tech CSE, SRM University AP, 2028) built on the original authorized **Kayzee XP** 3D bedroom & retro desktop experience created by **Kshitiz "Kayzee" Mittal** (`https://github.com/lefotugrapher/kayzee-xp`), reused with explicit creator permission.
 
@@ -6,7 +6,7 @@ A personalized developer portfolio for **Mageshwaran T** (B.Tech CSE, SRM Univer
 
 - **3D Room (`/room`)**: Preserves the original pre-rendered Blender Cycles room, Draco mesh, `projA`/`projB` projection shaders, 48-frame push-in/out film, lamp toggle, ambient sunbeam/dust/fairy lights, boombox radio, interactive Easter eggs, secrets counter, recruiter Fast Lane, and `/hi/<slug>` personalized recruiter links.
 - **Retro Desktop (`/`)**: Preserves the original Three.js voxel hill, boot/login/welcome flow, Day/Sunset/Night modes, window manager, Start menu, Run box, taskbar, guestbook, admin panel (`/admin`), Music Player, Paint, Notepad, Recycle Bin, and all 7 original games (Mines, Solitaire, Pinball, Grass Snake, Inbox Zero, Reversi, Headline Rush).
-- **9 Engineering Projects**: Rich XP-styled dossier pages in **Magesh Explorer** (with optional live embedded preview toggle when a demo URL is configured) covering RouteIQ, GhostGrid / ATLAS, DSA AI Coach, Healthcare-RAG, FunnelScope, PolicyPilot, ContextMatch, Antarctic Iceberg Forecasting and Navigation, and TrustID (placeholder — see [`REQUIRED_USER_INPUTS.md`](REQUIRED_USER_INPUTS.md)).
+- **9 Engineering Projects**: Rich XP-styled dossier pages in **Magiee Explorer** (with optional live embedded preview toggle when a demo URL is configured) covering RouteIQ, GhostGrid / ATLAS, DSA AI Coach, Healthcare-RAG, FunnelScope, PolicyPilot, ContextMatch, Antarctic Iceberg Forecasting and Navigation, and TrustID (placeholder — see [`REQUIRED_USER_INPUTS.md`](REQUIRED_USER_INPUTS.md)).
 - **Independent Backend & Hardening**: Removes all hardcoded deployment URLs, fixes `site/.vercelignore` so `/room` deploys with `/` in one Vercel project, adds `.env.example`, removes automatic public Blob downgrades and hardcoded HMAC fallbacks, hardens SSRF/IPv6 checks, Origin/CSRF checks, Windows dev-server path traversal checks, CSP headers, WebGL context-loss fallbacks, `prefers-reduced-motion`, and self-XSS coercion.
 
 ## Run Locally
@@ -16,7 +16,7 @@ cd site
 node dev/server.mjs        # http://127.0.0.1:7500  (room at /room, admin at /admin)
 ```
 
-Copy `site/.env.example` to `site/.env.local` to configure optional services (defaults to local disk mock persistence and dev password `magesh-dev` when unset).
+Copy `site/.env.example` to `site/.env.local` to configure optional services (defaults to local disk mock persistence and dev password `magiee-dev` when unset).
 
 ## Attribution
 
@@ -91,7 +91,7 @@ No install step for the front end. Useful query flags: `/?desktop` skips boot an
 
 ## Hosting
 
-Vercel: static files plus functions in `site/api`. One JSON document per data type is kept in Vercel Blob (site content, recruiter links, guestbook, visits). Environment variables: `ADMIN_PASSWORD`, `SESSION_SECRET`, `BLOB_READ_WRITE_TOKEN`; optional `RESEND_API_KEY`, `CONTACT_TO`, `CONTACT_FROM`, `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`.
+Vercel: static files plus functions in `site/api`. One JSON document per data type is kept in Vercel Blob (site content, recruiter links, guestbook, visits). Environment variables: `ADMIN_PASSWORD`, `SESSION_SECRET`, `BLOB_READ_WRITE_TOKEN`; optional `RESEND_API_KEY`, `CONTACT_TO`, `CONTACT_FROM`, `SITE_NAME`, `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `DEFAULT_SPOTIFY_PLAYLIST` (defaults to `0sW1lFBnd9AfoHczP7II6j`).
 
 Project media is not stored here. Projects are public Playbook pages embedded by link; the site keeps only a small thumbnail per project.
 

@@ -1,8 +1,8 @@
-// Magesh XP: "My Music" (owner: music). Explorer-style playlist window that drives the
+// Magiee XP: "My Music" (owner: music). Explorer-style playlist window that drives the
 // official Spotify embed through Spotify's iFrame API. The compact Spotify player stays
 // visible inside the window at all times; our transport bar just sends it commands.
 
-const DEFAULT_PLAYLIST = '';
+const DEFAULT_PLAYLIST = '0sW1lFBnd9AfoHczP7II6j';
 const IFRAME_API = 'https://open.spotify.com/embed/iframe-api/v1';
 const EMBED_ALLOW = 'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture';
 const API_TIMEOUT = 12000;
@@ -155,6 +155,7 @@ export default {
       shuffle: false,
       pane: false,
       preview: false,
+      skipFails: 0,
       mode: 'loading',      // 'loading' | 'api' | 'fallback'
       ctrl: null,
       timers: new Set(),
@@ -300,7 +301,7 @@ export default {
         else { a.removeAttribute('href'); a.setAttribute('aria-disabled', 'true'); a.style.pointerEvents = 'none'; a.style.opacity = '0.5'; }
       });
       els.name.textContent = unconf ? 'No playlist configured' : ((d && d.name) || 'Featured Playlist');
-      els.owner.textContent = unconf ? 'Magesh XP' : ((d && d.owner) || 'Spotify');
+      els.owner.textContent = unconf ? 'Magiee XP' : ((d && d.owner) || 'Spotify');
       const desc = root.querySelector('.mu-desc');
       if (desc) desc.textContent = unconf
         ? 'No Spotify playlist is linked yet. Paste a public Spotify playlist URL in /admin → Settings → Music to enable tracks and playback.'
@@ -471,14 +472,28 @@ export default {
       els.seek.setAttribute('aria-valuetext', `${fmtTime(pos)} of ${fmtTime(dur)}`);
     }
 
-    function playIdx(i) {
+    function playIdx(i, auto = false) {
       const t = st.tracks[i];
       if (!t) return;
       hideBalloon();
+      if (t.isPlayable === false || !t.uri) {
+        if (++st.skipFails <= 5 && auto && st.tracks.length > 1) {
+          showBalloon('Track unavailable', `"${t.title}" cannot be played right now. Skipping to the next song.`, 4000);
+          later(() => step(1, true), 600);
+        } else {
+          showBalloon('Track unavailable', `"${t.title}" is not playable in this browser. Try opening it on Spotify.`, 6000);
+        }
+        return;
+      }
+      if (!auto) st.skipFails = 0;
       if (st.mode === 'fallback') {
         // plain embed: swap it to the chosen song; the visitor presses play on it
         const id = trackId(t.uri);
-        if (id && fallbackFrame) fallbackFrame.src = `https://open.spotify.com/embed/track/${id}?utm_source=generator`;
+        if (!id) {
+          showBalloon('Track unavailable', `"${t.title}" does not have a valid Spotify link.`, 6000);
+          return;
+        }
+        if (fallbackFrame) fallbackFrame.src = `https://open.spotify.com/embed/track/${id}?utm_source=generator`;
         st.cur = i; st.pos = 0; st.dur = t.ms;
         select(i, true); renderNow(); updateStatus();
         showBalloon('Press play on the Spotify player', `"${t.title}" is loaded in the player below.`, 7000);
@@ -517,7 +532,7 @@ export default {
           else i = order[n];
         }
       }
-      playIdx(i);
+      playIdx(i, auto);
     }
     function prev() {
       if (st.mode === 'api' && st.cur >= 0 && st.pos > 3000) { st.ctrl.seek(0); st.pos = 0; renderPos(); return; }
@@ -850,11 +865,18 @@ export default {
           markIframe(ctrl.iframeElement || els.embed.querySelector('iframe'));
           ctrl.addListener('ready', () => { st.ready = true; els.wait.hidden = true; root.classList.add('is-ready'); if (wantShuffle) setTimeout(shufflePlay, 250); });
           ctrl.addListener('playback_update', onPlayback);
-          ctrl.addListener('playback_started', () => { st.switching = false; });
+          ctrl.addListener('playback_started', () => { st.switching = false; st.skipFails = 0; });
           ctrl.addListener('error', (e) => {
             const d = (e && e.data) || {};
             console.warn('[music] Spotify player:', d.message || d.code || 'error');
-            if (d.recoverable === false && st.cur >= 0) showBalloon('This song is not available', 'Skipping to the next one.', 4000), later(() => step(1, true), 900);
+            if (d.recoverable === false && st.cur >= 0) {
+              if (++st.skipFails <= 5 && st.tracks.length > 1) {
+                showBalloon('This song is not available', 'Skipping to the next one.', 4000);
+                later(() => step(1, true), 900);
+              } else {
+                showBalloon('Playback unavailable', 'Several tracks could not be played in this browser. Try Listen on Spotify.', 7000);
+              }
+            }
           });
           later(() => { els.wait.hidden = true; }, 8000);
           renderNow(); paintRows();
@@ -897,7 +919,7 @@ export default {
       const data = await loadPlaylist(st.playlistId);
       if (st.dead) return;
       st.data = data;
-      st.tracks = data ? data.tracks.map((t, idx) => ({ idx, title: t.title, artists: t.artists || '', ms: Number(t.ms) || 0, uri: t.uri || '' })) : [];
+      st.tracks = data ? data.tracks.map((t, idx) => ({ idx, title: t.title, artists: t.artists || '', ms: Number(t.ms) || 0, uri: t.uri || '', isPlayable: t.isPlayable !== false })) : [];
       buildRows();
       renderHeader();
       try {

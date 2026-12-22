@@ -1,4 +1,4 @@
-// Magesh XP apps kit: shared building blocks for the apps-owned windows
+// Magiee XP apps kit: shared building blocks for the apps-owned windows
 // (About, Resume, Projects, Browser, Media, Contact, Notepad, Recycle Bin, Paint).
 // Every app root gets the class `kx`; all kit CSS is scoped under `.kx` (only apps-owned roots carry it).
 import { ico, iconSVG } from './projects.kit.icons.js';
@@ -297,7 +297,7 @@ export function addressbar({ icon = 'folder', value = '', editable = false, onGo
 
 // ------------------------------------------------------------------ message box (modal within the app root)
 // returns Promise<buttonIndex | -1 (closed)>
-export function msgbox(root, { title = 'Magesh XP', text = '', html = null, icon = 'info32', buttons = ['OK'], defaultIndex = 0, sound } = {}) {
+export function msgbox(root, { title = 'Magiee XP', text = '', html = null, icon = 'info32', buttons = ['OK'], defaultIndex = 0, sound } = {}) {
   return new Promise((resolve) => {
     const prevFocus = document.activeElement;
     const shield = h('div', { class: 'kx-modal-shield' });
@@ -394,7 +394,7 @@ export function detectType(p) {
   return 'page';
 }
 
-export function fakeUrl(id) { return id ? `http://www.magesh.xp/projects/${id}` : 'http://www.magesh.xp/'; }
+export function fakeUrl(id) { return id ? `http://www.magiee.xp/projects/${id}` : 'http://www.magiee.xp/'; }
 
 export function visibleProjects(site) {
   return ((site && site.projects) || []).filter((p) => p && p.visible !== false && p.id);

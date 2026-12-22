@@ -1,4 +1,4 @@
-// Magesh XP — core (built on the original authorized Kayzee XP desktop by Kshitiz Mittal).
+// Magiee XP — core (built on the original authorized Kayzee XP desktop by Kshitiz Mittal).
 // WebGL world + CSS3D windows/labels + WebGL front layer (window slabs + 3D cursor), one camera.
 // The world (sky, clouds, hill, grass, light rig, post) is the locked hero look: do not restyle it here.
 import * as THREE from 'three';
@@ -77,7 +77,7 @@ function worldToScreen(v) { const p = v.clone().project(camera); return { x: (p.
 function showWebGLFallback() {
   const el = document.createElement('div');
   el.className = 'noscript';
-  el.innerHTML = '<h1>Mageshwaran T — Magesh XP</h1><p>WebGL is unavailable or was lost in this browser. You can still view the résumé and contact details directly.</p><p><a href="/data/Mageshwaran_T_Resume.pdf" style="color:#fff;text-decoration:underline">Download Résumé (PDF)</a> · <a href="https://github.com/itsmageshwaran" style="color:#fff;text-decoration:underline">GitHub</a> · <a href="https://www.linkedin.com/in/itsmageshwaran" style="color:#fff;text-decoration:underline">LinkedIn</a></p>';
+  el.innerHTML = '<h1>Mageshwaran T — Magiee XP</h1><p>WebGL is unavailable or was lost in this browser. You can still view the résumé and contact details directly.</p><p><a href="/data/Mageshwaran_T_Resume.pdf" style="color:#fff;text-decoration:underline">Download Résumé (PDF)</a> · <a href="https://github.com/itsmageshwaran" style="color:#fff;text-decoration:underline">GitHub</a> · <a href="https://www.linkedin.com/in/itsmageshwaran" style="color:#fff;text-decoration:underline">LinkedIn</a></p>';
   document.body.appendChild(el);
   for (const id of ['kz-boot', 'kz-direct']) { const n = document.getElementById(id); if (n) n.style.display = 'none'; }
 }

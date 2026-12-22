@@ -1,10 +1,10 @@
-// Structured résumé data for Magesh XP (the on-screen CV and the About Me window).
+// Structured résumé data for Magiee XP (the on-screen CV and the About Me window).
 // Sourced strictly from Mageshwaran T's verified local archive (Dec 2026 Kalvium resumes + GitHub metadata).
 // Email, GitHub, and LinkedIn are read from ctx.site settings so /admin stays the single source of truth.
 
 export const resume = {
   name: 'Mageshwaran T',
-  nickname: 'Magesh',
+  nickname: 'Magiee',
   tagline: 'Software Engineer | Full-Stack | AI & GenAI | Forward Deployed',
   location: 'SRM University AP · Ranipet, Tamil Nadu',
 

@@ -62,7 +62,7 @@ export default {
         { label: '&Mute', checked: () => !!(video && video.muted), disabled: () => !video, action: () => mute() },
       ] },
       { label: '&Help', items: [
-        { label: '&About Media Player', action: () => msgbox(root, { title: 'About Media Player', icon: 'info32', text: 'Media Player, version 1.0\n\nPlays video demos and shows project images for Magesh XP.' }) },
+        { label: '&About Media Player', action: () => msgbox(root, { title: 'About Media Player', icon: 'info32', text: 'Media Player, version 1.0\n\nPlays video demos and shows project images for Magiee XP.' }) },
       ] },
     ], { logo: false });
 

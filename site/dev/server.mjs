@@ -15,8 +15,8 @@ const PORT = Number(process.env.PORT) || 7500;
 const envFile = path.join(ROOT, '.env.local');
 if (existsSync(envFile)) { process.loadEnvFile(envFile); console.log('[dev] loaded .env.local'); }
 if (!process.env.ADMIN_PASSWORD) {
-  process.env.ADMIN_PASSWORD = 'magesh-dev';
-  console.warn('[dev] WARNING: ADMIN_PASSWORD not set, using dev password "magesh-dev"');
+  process.env.ADMIN_PASSWORD = 'magiee-dev';
+  console.warn('[dev] WARNING: ADMIN_PASSWORD not set, using dev password "magiee-dev"');
 }
 if (!process.env.SESSION_SECRET) {
   process.env.SESSION_SECRET = randomBytes(32).toString('hex');
@@ -148,4 +148,4 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, HOST, () => console.log(`[dev] Magesh XP on http://${HOST}:${PORT}  (admin: http://${HOST}:${PORT}/admin)`));
+server.listen(PORT, HOST, () => console.log(`[dev] Magiee XP on http://${HOST}:${PORT}  (admin: http://${HOST}:${PORT}/admin)`));
