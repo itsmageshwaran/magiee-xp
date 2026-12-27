@@ -46,7 +46,7 @@ try {
   throw new Error('webgl_unavailable');
 }
 renderer.setPixelRatio(DPR);
-renderer.setSize(innerWidth, innerHeight);
+renderer.setSize(innerWidth, innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NoToneMapping;           // the renders are already graded in Blender (AgX)
 renderer.domElement.addEventListener('webglcontextlost', (e) => {
@@ -1600,15 +1600,24 @@ addEventListener('keydown', (e) => {
   else if (lb.classList.contains('on')) { if (e.key === 'ArrowLeft') openArt(artIdx - 1); else if (e.key === 'ArrowRight') openArt(artIdx + 1); }
   else if (!zoomed && !lane.classList.contains('on') && (e.key === 'Enter' || e.key === ' ')) enter(false);
 });
-addEventListener('resize', () => {
-  const d = pickDpr();
+let lastVw = innerWidth, lastVh = innerHeight;
+function syncSize() {
+  const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
+  lastVw = w; lastVh = h;
+  const tierScale = (typeof roomQuality !== 'undefined' && roomQuality) ? roomQuality.tier.dprScale : 1;
+  const d = SHOT ? pickDpr() : +(Math.max(0.7, pickDpr() * tierScale).toFixed(2));
   if (d !== DPR) { DPR = d; renderer.setPixelRatio(d); composer.setPixelRatio(d); dustMat.uniforms.uDpr.value = d; glowMat.uniforms.uDpr.value = d; partyWallMat.uniforms.uDpr.value = d; }
-  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
-  bloom.setSize(innerWidth / 2, innerHeight / 2); finish.uniforms.uRes.value.set(innerWidth, innerHeight); fitFov();
+  // updateStyle = false keeps CSS width/height: 100% authoritative (fixes bottom/right cut-off in fullscreen!).
+  renderer.setSize(w, h, false); composer.setSize(w, h);
+  bloom.setSize(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2)));
+  finish.uniforms.uRes.value.set(w, h); fitFov();
   if (zoomed) { const p = parkPose(); camera.up.copy(UP); setFov(p.fov); camera.position.copy(p.pos); camera.lookAt(p.look); camera.updateMatrixWorld(); placeCrt(); crtMat.uniforms.uBlank.value = 0; revealAt = performance.now() - 500; }
   else if (zoom) { zoom.fovTo = zoom.dir === 'in' ? parkPose().fov : roomFov(); }
   kick();
-});
+}
+addEventListener('resize', syncSize);
+document.addEventListener('fullscreenchange', () => { syncSize(); setTimeout(syncSize, 120); setTimeout(syncSize, 320); });
+if (window.visualViewport) window.visualViewport.addEventListener('resize', syncSize);
 // Only trigger precompilation after a short idle delay so initial paint stays instant.
 initHdrPipeline();
 setTimeout(() => radio.warm(), 6000);      // fetch the station list ahead of the first click on the radio
@@ -1616,10 +1625,8 @@ const roomQuality = createQualityEngine({
   isBusy: () => !!zoom || zoomed || document.hidden,
   onChange: (tier) => {
     if (SHOT) return;
-    const d = +(Math.max(0.7, pickDpr() * tier.dprScale).toFixed(2));
-    if (d !== DPR) { DPR = d; renderer.setPixelRatio(d); composer.setPixelRatio(d); dustMat.uniforms.uDpr.value = d; glowMat.uniforms.uDpr.value = d; partyWallMat.uniforms.uDpr.value = d; }
     bloom.enabled = tier.bloom;
-    kick();
+    syncSize();
   },
 });
 window.__kzRoom = {
@@ -1727,6 +1734,7 @@ function kick() { if (!running && !document.hidden) { running = true; last = per
 function frame(now) {
   roomRaf = 0;
   if (document.hidden) { running = false; return; }
+  if (innerWidth !== lastVw || innerHeight !== lastVh) syncSize();
   // while the room just sits there (no pointer movement, no camera move) the slow drift, dust and twinkle are drawn at
   // half rate: it looks the same and halves the load
   const parallaxSettled = Math.abs(mouse.x - mouseS.x) < 0.002 && Math.abs(mouse.y - mouseS.y) < 0.002;

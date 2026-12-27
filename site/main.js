@@ -90,7 +90,7 @@ try {
   throw new Error('webgl_unavailable');
 }
 renderer.setPixelRatio(DPR);
-renderer.setSize(VW, VH);
+renderer.setSize(VW, VH, false);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap; // r187: PCFSoft was folded into PCF + radius
 renderer.shadowMap.autoUpdate = false;        // re-rendered only when a caster moves (see markShadow)
@@ -354,7 +354,7 @@ try {
 fxRenderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); });
 fxRenderer.domElement.addEventListener('webglcontextrestored', () => { markFx(); markShadow(); });
 fxRenderer.setPixelRatio(DPR);
-fxRenderer.setSize(VW, VH);
+fxRenderer.setSize(VW, VH, false);
 fxRenderer.setClearColor(0x000000, 0);
 fxRenderer.toneMapping = THREE.ACESFilmicToneMapping;
 fxRenderer.toneMappingExposure = EXPOSURE;
@@ -926,12 +926,16 @@ function applySize(w, h) {
   view.w = w; view.h = h;
   camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan((h / 2) / D));
   camera.aspect = w / h; camera.updateProjectionMatrix();
-  renderer.setSize(w, h); composer.setSize(w, h); fxRenderer.setSize(w, h); cssRenderer.setSize(w, h); labelRenderer.setSize(w, h);
+  renderer.setSize(w, h, false); composer.setSize(w, h); fxRenderer.setSize(w, h, false); cssRenderer.setSize(w, h); labelRenderer.setSize(w, h);
   finish.uniforms.uRes.value.set(w, h);
   markFx(); markCss(); markShadow();
 }
 // live resize: keep D (so z = 0 stays 1 unit = 1 px) and widen/narrow the FOV instead of re-laying out the world
-if (!SHOT) addEventListener('resize', () => { applySize(innerWidth, innerHeight); wm.onViewport(); });
+if (!SHOT) {
+  const _onDeskResize = () => { applySize(innerWidth, innerHeight); wm.onViewport(); };
+  addEventListener('resize', _onDeskResize);
+  document.addEventListener('fullscreenchange', () => { _onDeskResize(); setTimeout(_onDeskResize, 120); setTimeout(_onDeskResize, 320); });
+}
 
 let paused = true, rafId = 0, last = 0, t0 = performance.now();
 let simT = 0; // seconds of animation time (frozen while paused, so nothing jumps on resume)
