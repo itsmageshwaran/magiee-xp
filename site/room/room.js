@@ -337,31 +337,31 @@ const roomMat = new THREE.ShaderMaterial({
     float inside(vec2 uv, float w){ vec2 e = smoothstep(vec2(0.0), vec2(0.02), uv) * smoothstep(vec2(0.0), vec2(0.02), 1.0 - uv); return e.x * e.y * step(0.0, w); }
     vec3 fillA(sampler2D dm, vec2 uv, float fd, vec3 fallback){
       vec3 acc = vec3(0.0); float n = 0.0;
-      for (int r = 0; r < 6; r++){
-        float rad = 0.0025 * pow(1.8, float(r)), wr = 1.0 / (1.0 + float(r) * float(r));
-        for (int k = 0; k < 8; k++){
-          float a = float(k) * 0.7853982 + float(r) * 0.39;
+      for (int r = 0; r < 3; r++){
+        float rad = 0.003 * pow(2.1, float(r)), wr = 1.0 / (1.0 + float(r) * float(r));
+        for (int k = 0; k < 6; k++){
+          float a = float(k) * 1.0471975 + float(r) * 0.52;
           vec2 q = uv + vec2(cos(a), sin(a)) * rad;
           if (q.x < 0.002 || q.y < 0.002 || q.x > 0.998 || q.y > 0.998) continue;
           float d = lin(texture2D(dm, q).r);
           if (d > fd - 0.02 && d < fd + 0.5){ acc += evalA(q) * wr; n += wr; }
         }
-        if (n > 2.5) break;
+        if (n > 1.8) break;
       }
       return n > 0.0 ? acc / n : fallback * 0.5;
     }
     vec3 fillB(sampler2D dm, vec2 uv, float fd, vec3 fallback){
       vec3 acc = vec3(0.0); float n = 0.0;
-      for (int r = 0; r < 6; r++){
-        float rad = 0.0025 * pow(1.8, float(r)), wr = 1.0 / (1.0 + float(r) * float(r));
-        for (int k = 0; k < 8; k++){
-          float a = float(k) * 0.7853982 + float(r) * 0.39;
+      for (int r = 0; r < 3; r++){
+        float rad = 0.003 * pow(2.1, float(r)), wr = 1.0 / (1.0 + float(r) * float(r));
+        for (int k = 0; k < 6; k++){
+          float a = float(k) * 1.0471975 + float(r) * 0.52;
           vec2 q = uv + vec2(cos(a), sin(a)) * rad;
           if (q.x < 0.002 || q.y < 0.002 || q.x > 0.998 || q.y > 0.998) continue;
           float d = lin(texture2D(dm, q).r);
           if (d > fd - 0.02 && d < fd + 0.5){ acc += evalB(q) * wr; n += wr; }
         }
-        if (n > 2.5) break;
+        if (n > 1.8) break;
       }
       return n > 0.0 ? acc / n : fallback * 0.5;
     }
@@ -369,7 +369,9 @@ const roomMat = new THREE.ShaderMaterial({
       vec2 ua = vPa.xy / vPa.w * 0.5 + 0.5, ub = vPb.xy / vPb.w * 0.5 + 0.5;
       vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
       float ina = inside(ua, vPa.w), inb = inside(ub, vPb.w) * uHasB;
-      float ia = ina * seen(tDa, ua, vPa.w, slack(n, uCa, vPa.w, ${(2 * Math.tan(meta.camA.fov * Math.PI / 360) / 2048).toFixed(6)})), ib = inb * seen(tDb, ub, vPb.w, slack(n, uCb, vPb.w, ${(2 * Math.tan(meta.camB.fov * Math.PI / 360) / 2048).toFixed(6)}));
+      float ia = (ina > 0.001 && uMixB < 0.999) ? ina * seen(tDa, ua, vPa.w, slack(n, uCa, vPa.w, ${(2 * Math.tan(meta.camA.fov * Math.PI / 360) / 2048).toFixed(6)})) : 0.0;
+      // Skip 9 tDb depth-map lookups per pixel on chair view when surface is already covered by CamA.
+      float ib = (inb > 0.001 && (uMixB > 0.001 || ia < 0.999)) ? inb * seen(tDb, ub, vPb.w, slack(n, uCb, vPb.w, ${(2 * Math.tan(meta.camB.fov * Math.PI / 360) / 2048).toFixed(6)})) : 0.0;
       vec3 ca = vec3(0.0), cb = vec3(0.0);
       bool needA = (ia > 0.001) || (ina > 0.001 && !(inb > 0.5 && (uMixB > 0.5 || ina < 0.02)));
       bool needB = (inb > 0.001) && (uMixB > 0.001 || ia < 0.999);
@@ -411,72 +413,74 @@ const roomMat = new THREE.ShaderMaterial({
   side: THREE.DoubleSide,
 });
 
-// ---------------------------------------------------------------- CRT screen (canvas → texture → tube shader)
+// ---------------------------------------------------------------- CRT screen (desktop canvas + zero-upload GPU screensaver)
 const scr = document.createElement('canvas'); scr.width = 1024; scr.height = 768;
 const g = scr.getContext('2d');
 const scrTex = new THREE.CanvasTexture(scr); scrTex.colorSpace = THREE.SRGBColorSpace;
+scrTex.generateMipmaps = false; scrTex.minFilter = scrTex.magFilter = THREE.LinearFilter;
 const desk = new Image();
 desk.onload = () => { scrDirty = true; kick(); };
 desk.src = '/room/desktop.webp';
 let power = 0, bootT = -1;
-function roundRect(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+function roundRect(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.closePath(); }
 const SAVER_COLORS = ['#ff9f43', '#4ee4ff', '#6dff8f', '#b59cff', '#ff739e', '#ffe066'];
-const scanPatCanvas = document.createElement('canvas'); scanPatCanvas.width = 2; scanPatCanvas.height = 4;
+const _saverCol = new THREE.Color(SAVER_COLORS[0]);
+// Pre-render the Magiee xp logo sprite ONCE (zero shadowBlur or texSubImage2D per frame!).
+const svCanvas = document.createElement('canvas'); svCanvas.width = 512; svCanvas.height = 176;
+let svSplit = 0.80;
 {
-  const sx = scanPatCanvas.getContext('2d');
-  sx.fillStyle = 'rgba(0,0,0,0.22)'; sx.fillRect(0, 2, 2, 2);
+  const sx = svCanvas.getContext('2d');
+  sx.textAlign = 'left'; sx.textBaseline = 'alphabetic';
+  sx.font = 'bold 104px Tahoma, Verdana, sans-serif';
+  const wM = Math.ceil(sx.measureText('Magiee').width);
+  sx.font = 'bold 52px Tahoma, Verdana, sans-serif';
+  const wXp = Math.ceil(sx.measureText('xp').width);
+  const wTot = wM + 10 + wXp;
+  const x0 = Math.round((512 - wTot) / 2);
+  const y0 = 132;
+  svSplit = (x0 + wM + 5) / 512;
+  sx.shadowColor = 'rgba(255,255,255,0.85)'; sx.shadowBlur = 18;
+  sx.fillStyle = '#ffffff'; sx.font = 'bold 104px Tahoma, Verdana, sans-serif';
+  sx.fillText('Magiee', x0, y0);
+  sx.shadowBlur = 12; sx.font = 'bold 52px Tahoma, Verdana, sans-serif';
+  sx.fillText('xp', x0 + wM + 10, y0 - 50);
 }
-const scanPat = g.createPattern(scanPatCanvas, 'repeat');
+const saverTex = new THREE.CanvasTexture(svCanvas);
+saverTex.colorSpace = THREE.SRGBColorSpace;
+saverTex.generateMipmaps = false; saverTex.minFilter = saverTex.magFilter = THREE.LinearFilter;
 let saver = false, saverMode = 'auto', saverShownAt = -1, scrDirty = true, lastBootDraw = -1, deskLoaded = false;
-const sv = { x: 260, y: 310, vx: 138, vy: 94, ci: 0, wM: 320, wTotal: 382 };
-{
-  g.font = 'bold 88px Tahoma, Verdana, sans-serif';
-  sv.wM = Math.ceil(g.measureText('Magiee').width);
-  g.font = 'bold 44px Tahoma, Verdana, sans-serif';
-  sv.wTotal = sv.wM + 8 + Math.ceil(g.measureText('xp').width);
-}
-function drawSaver(dt, t) {
-  const bg = g.createRadialGradient(512, 384, 40, 512, 384, 620);
-  bg.addColorStop(0, '#070b10'); bg.addColorStop(0.7, '#030508'); bg.addColorStop(1, '#010203');
-  g.fillStyle = bg; g.fillRect(0, 0, 1024, 768);
-  const padX = 46, padY = 40, ascent = 74, descent = 22;
-  const minX = padX, maxX = 1024 - padX - sv.wTotal;
-  const minY = padY + ascent, maxY = 768 - padY - descent;
+const sv = { x: 0.25, y: 0.36, w: 0.42, h: 0.19, vx: 0.135, vy: 0.122, ci: 0 };
+function stepSaver(dt, t) {
+  const padX = 0.045, padY = 0.055;
+  const maxX = 1.0 - padX - sv.w, maxY = 1.0 - padY - sv.h;
   if (REDUCED) {
-    sv.x = (1024 - sv.wTotal) / 2;
-    sv.y = 384 + 24;
+    sv.x = (1.0 - sv.w) * 0.5;
+    sv.y = (1.0 - sv.h) * 0.5;
   } else {
     sv.x += sv.vx * dt; sv.y += sv.vy * dt;
     let bounced = false;
-    if (sv.x <= minX || sv.x >= maxX) { sv.vx *= -1; sv.x = Math.max(minX, Math.min(maxX, sv.x)); bounced = true; }
-    if (sv.y <= minY || sv.y >= maxY) { sv.vy *= -1; sv.y = Math.max(minY, Math.min(maxY, sv.y)); bounced = true; }
-    if (bounced) sv.ci = (sv.ci + 1) % SAVER_COLORS.length;
+    if (sv.x <= padX || sv.x >= maxX) { sv.vx *= -1; sv.x = Math.max(padX, Math.min(maxX, sv.x)); bounced = true; }
+    if (sv.y <= padY || sv.y >= maxY) { sv.vy *= -1; sv.y = Math.max(padY, Math.min(maxY, sv.y)); bounced = true; }
+    if (bounced) { sv.ci = (sv.ci + 1) % SAVER_COLORS.length; _saverCol.set(SAVER_COLORS[sv.ci]); }
   }
-  const col = SAVER_COLORS[sv.ci];
-  g.save();
-  g.globalAlpha = REDUCED ? (0.86 + 0.14 * Math.sin(t * 1.4)) : 1;
-  g.textAlign = 'left';
-  g.shadowColor = col; g.shadowBlur = 24;
-  g.fillStyle = col; g.font = 'bold 88px Tahoma, Verdana, sans-serif';
-  g.fillText('Magiee', sv.x, sv.y);
-  g.shadowColor = 'rgba(255,255,255,0.65)'; g.shadowBlur = 16;
-  g.font = 'bold 44px Tahoma, Verdana, sans-serif'; g.fillStyle = '#f8fbff';
-  g.fillText('xp', sv.x + sv.wM + 8, sv.y - 44);
-  g.restore();
-  if (scanPat) { g.fillStyle = scanPat; g.fillRect(0, 0, 1024, 768); }
+  crtMat.uniforms.uSaverRect.value.set(sv.x, sv.y, sv.w, sv.h);
+  crtMat.uniforms.uSaverCol.value.copy(_saverCol);
+  crtMat.uniforms.uSaverAlpha.value = REDUCED ? (0.86 + 0.14 * Math.sin(t * 1.4)) : 1.0;
 }
 function drawScreen(dt = 0.016, t = 0) {
   if (saver && bootT >= 0 && !zoom && !zoomed) {
-    drawSaver(dt, t);
-    scrDirty = true;
+    crtMat.uniforms.uSaverOn.value = 1;
+    stepSaver(dt, t);
     return;
   }
+  crtMat.uniforms.uSaverOn.value = 0;
   // When exiting screensaver into desktop, allow one clean upload even if bootT >= 4.05.
   const doneFade = bootT >= 4.05 && desk.complete && desk.naturalWidth && deskLoaded;
   if (doneFade && !scrDirty && lastBootDraw >= 4.05) return;
   g.fillStyle = '#020305'; g.fillRect(0, 0, 1024, 768);
   if (bootT < 0) { scrDirty = false; lastBootDraw = bootT; return; }
   if (bootT < 3.4) {
+    if (lastBootDraw >= 0 && lastBootDraw < 3.4 && Math.abs(bootT - lastBootDraw) < 0.065 && !scrDirty) return;
     g.fillStyle = '#fff'; g.font = 'bold 120px Tahoma, Verdana, sans-serif'; g.textAlign = 'center'; g.fillText('Magiee', 488, 400);
     const bw = g.measureText('Magiee').width;
     g.fillStyle = '#ff7a1a'; g.font = 'bold 60px Tahoma, Verdana, sans-serif'; g.textAlign = 'left'; g.fillText('xp', 488 + bw / 2 + 8, 330);
@@ -490,17 +494,26 @@ function drawScreen(dt = 0.016, t = 0) {
     }
     scrDirty = true;
   } else if (desk.complete && desk.naturalWidth) {
+    if (bootT < 4.05 && lastBootDraw >= 3.4 && lastBootDraw < 4.05 && Math.abs(bootT - lastBootDraw) < 0.065) return;
     g.globalAlpha = Math.min(1, (bootT - 3.4) / 0.6); g.drawImage(desk, 0, 0, 1024, 768); g.globalAlpha = 1;
     deskLoaded = true;
-    scrDirty = true; // Must stay true so frame() uploads the newly painted desktop.jpg to WebGL scrTex!
+    scrDirty = true;
   }
   lastBootDraw = bootT;
 }
 const crtMat = new THREE.ShaderMaterial({
-  uniforms: { uTex: { value: scrTex }, uTime: { value: 0 }, uPower: { value: 0 }, uBlank: { value: 0 }, uFlipY: { value: params.has('flip') ? 0 : 1 }, uReduced: { value: REDUCED ? 1 : 0 } },
+  uniforms: {
+    uTex: { value: scrTex }, uSaverTex: { value: saverTex },
+    uSaverOn: { value: 0 }, uSaverAlpha: { value: 1 }, uSaverSplit: { value: svSplit },
+    uSaverRect: { value: new THREE.Vector4(sv.x, sv.y, sv.w, sv.h) },
+    uSaverCol: { value: _saverCol.clone() },
+    uTime: { value: 0 }, uPower: { value: 0 }, uBlank: { value: 0 },
+    uFlipY: { value: params.has('flip') ? 0 : 1 }, uReduced: { value: REDUCED ? 1 : 0 },
+  },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
   fragmentShader: `
-    uniform sampler2D uTex; uniform float uTime, uPower, uFlipY, uBlank, uReduced; varying vec2 vUv;
+    uniform sampler2D uTex, uSaverTex; uniform float uSaverOn, uSaverAlpha, uSaverSplit, uTime, uPower, uFlipY, uBlank, uReduced;
+    uniform vec4 uSaverRect; uniform vec3 uSaverCol; varying vec2 vUv;
     float sdRoundBox(vec2 p, vec2 b, float r){
       vec2 q = abs(p) - b + r;
       return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
@@ -508,18 +521,28 @@ const crtMat = new THREE.ShaderMaterial({
     void main(){
       vec2 uv = vUv; if (uFlipY > 0.5) uv.y = 1.0 - uv.y;
       vec2 c = uv - 0.5; float r2 = dot(c, c);
-      // Calibrated gentle barrel curvature: mid-edges reach exact [0,1] without inner black bars.
       const float K = 0.022;
       vec2 d = 0.5 + c * (1.0 + K * r2) / (1.0 + K * 0.25);
-      // Rounded CRT glass mask aligned with #crt border-radius (3.6% of width/height).
       float sd = sdRoundBox(c, vec2(0.496, 0.495), 0.036);
       float mask = smoothstep(0.004, -0.003, sd);
       float bezelShade = 1.0 - 0.55 * smoothstep(-0.026, 0.002, sd);
-      vec3 col = texture2D(uTex, clamp(d, 0.0, 1.0)).rgb;
+      vec3 col;
+      if (uSaverOn > 0.5) {
+        // Pure GPU bouncing screensaver: zero per-frame canvas redraw or texSubImage2D upload!
+        col = mix(vec3(0.006, 0.011, 0.020), vec3(0.0006, 0.001, 0.0015), smoothstep(0.0, 0.62, length(c)));
+        vec2 sdUv = vec2(d.x, 1.0 - d.y);
+        vec2 lp = (sdUv - uSaverRect.xy) / uSaverRect.zw;
+        if (lp.x >= 0.0 && lp.x <= 1.0 && lp.y >= 0.0 && lp.y <= 1.0) {
+          vec4 svs = texture2D(uSaverTex, vec2(lp.x, 1.0 - lp.y));
+          vec3 tint = lp.x < uSaverSplit ? uSaverCol : vec3(0.95, 0.98, 1.0);
+          col = mix(col, tint * 1.18, clamp(svs.a * uSaverAlpha, 0.0, 1.0));
+        }
+      } else {
+        col = texture2D(uTex, clamp(d, 0.0, 1.0)).rgb;
+      }
       col *= 0.90 + 0.10 * sin(d.y * 768.0 * 3.14159);
       col *= 1.0 - 0.42 * r2 * 2.0;
       col *= bezelShade;
-      // True dark phosphor glass floor in linear space (eliminates washed-out slate-blue rectangle).
       col += vec3(0.0012, 0.0015, 0.0017);
       float open = smoothstep(0.0, 1.0, uPower);
       float band = 1.0 - smoothstep(open * 0.5, open * 0.5 + 0.004, abs(uv.y - 0.5));
@@ -704,7 +727,7 @@ const curtainRayBox = new THREE.Box3(
   new THREE.Vector3(W.x1 + 0.28, W.z1 + 0.22, -(W.y - 0.24)),
 );
 const curtainBoxL = new THREE.Box3(
-  new THREE.Vector3(W.x0 - 0.07, W.z0 - 0.25, -(W.y + 0.06)),
+  new THREE.Vector3(W.x0 - 0.27, W.z0 - 0.25, -(W.y + 0.06)),
   new THREE.Vector3(W.x0 + 0.08, W.z1 + 0.22, -(W.y - 0.18)),
 );
 
@@ -895,7 +918,7 @@ for (const [k, b] of Object.entries(meta.hot || {})) {
   hotBoxes.push({ k, box, vol: sz.x * sz.y * sz.z });
 }
 hotBoxes.sort((p, q) => p.vol - q.vol);
-const mouse = new THREE.Vector2(0, 0), _pickNdc = new THREE.Vector2(), _swHit = new THREE.Vector3(), _curtHit = new THREE.Vector3(), _bulbTmp = new THREE.Vector3(), ray = new THREE.Raycaster();
+const mouse = new THREE.Vector2(0, 0), mouseS = new THREE.Vector2(0, 0), _pickNdc = new THREE.Vector2(), _swHit = new THREE.Vector3(), _curtHit = new THREE.Vector3(), _bulbTmp = new THREE.Vector3(), ray = new THREE.Raycaster();
 const switchBox = hotBoxes.find((b) => b.k === 'switch');
 function pickFairyBulb(maxDist) {
   let best = Infinity;
@@ -1224,7 +1247,7 @@ function updateCurtain(nowMs) {
     return;
   }
   const el = (nowMs - curtainT0) / 1000;
-  const closeDur = REDUCED ? 0.40 : 1.65, swapDur = REDUCED ? 0.20 : 0.42, openDur = REDUCED ? 0.40 : 1.65, settleDur = REDUCED ? 0 : 0.40;
+  const closeDur = REDUCED ? 0.35 : 1.32, swapDur = REDUCED ? 0.18 : 0.34, openDur = REDUCED ? 0.35 : 1.32, settleDur = REDUCED ? 0 : 0.28;
   if (curtainState === 'closing') {
     const k = Math.min(1, el / closeDur);
     // Continuous Blender Cycles cloth travel with baked leading-edge lead & lower-hem inertia.
@@ -1514,10 +1537,10 @@ function enter(fast, target) {
   camera.up.copy(UP); setFov(p.fov); camera.position.copy(p.pos); camera.lookAt(p.look); camera.updateMatrixWorld(); placeCrt();
   camera.up.copy(su); setFov(sf); camera.position.copy(sp); camera.quaternion.copy(sq); camera.updateMatrixWorld();
   tellParentRoom({ kz: 'room-enter' });
-  ensureIframe(target);
+  // Defer spawning the heavy live desktop iframe until camera zoom parks so the push-in stays silky smooth!
   const useBakedFilm = !hdrActive && curTod === 'sunset' && lampTarget > 0.5 && fairyOn;
   const f = (ZF || REDUCED || !useBakedFilm) ? null : startFilm('in', fast ? 2.4 : 1);
-  zoom = { t0: performance.now(), dur: REDUCED ? 1 : (fast ? 800 : 1850), from: f ? camPos0.clone() : camera.position.clone(), fromLook: lookTarget.clone(), to: p.pos, toLook: p.look, upFrom: camUp.clone(), upTo: UP, fovFrom: roomFov(), fovTo: p.fov, dir: 'in', film: f };
+  zoom = { t0: performance.now(), dur: REDUCED ? 1 : (fast ? 680 : 1450), from: f ? camPos0.clone() : camera.position.clone(), fromLook: lookTarget.clone(), to: p.pos, toLook: p.look, upFrom: camUp.clone(), upTo: UP, fovFrom: roomFov(), fovTo: p.fov, dir: 'in', film: f, target };
   everZoomed = true; hit('update');
   kick();
 }
@@ -1706,7 +1729,8 @@ function frame(now) {
   if (document.hidden) { running = false; return; }
   // while the room just sits there (no pointer movement, no camera move) the slow drift, dust and twinkle are drawn at
   // half rate: it looks the same and halves the load
-  const isIdleHalf = !SHOT && !firstFrame && !zoom && !zoomed && now - lastInput > 1500;
+  const parallaxSettled = Math.abs(mouse.x - mouseS.x) < 0.002 && Math.abs(mouse.y - mouseS.y) < 0.002;
+  const isIdleHalf = !SHOT && !firstFrame && !zoom && !zoomed && parallaxSettled && curtainState === 'idle' && fairyAnim === 'idle' && Math.abs(lampTarget - lampCur) < 0.002 && now - lastInput > 2200;
   if (isIdleHalf && (halfTick = !halfTick)) { roomRaf = requestAnimationFrame(frame); return; }
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   // Never feed intentional idle half-rate frame deltas into the adaptive quality engine (prevents false downgrades).
@@ -1728,7 +1752,7 @@ function frame(now) {
   glowMat.uniforms.uParty.value = partyCur;
   partyWallMat.uniforms.uParty.value = partyCur;
   partyWallPts.visible = partyCur > 0.002;
-  if (pendingMove && now - lastPickAt >= 75) { lastPickAt = now; setHover(pick(pendingMove[0], pendingMove[1]), pendingMove[0], pendingMove[1]); pendingMove = null; }
+  if (pendingMove && now - lastPickAt >= 90) { lastPickAt = now; setHover(pick(pendingMove[0], pendingMove[1]), pendingMove[0], pendingMove[1]); pendingMove = null; }
   lampCur += (lampTarget - lampCur) * Math.min(1, dt * 14); if (Math.abs(lampTarget - lampCur) < 0.002) lampCur = lampTarget;
   roomMat.uniforms.uLamp.value = lampCur;
   updateFairy(now / 1000, dt);
@@ -1761,18 +1785,26 @@ function frame(now) {
     const m = THREE.MathUtils.smoothstep(e, 0.2, 0.85);
     roomMat.uniforms.uMixB.value = zoom.dir === 'in' ? m : 1 - m;
     if (k >= 1) {
-      const dir = zoom.dir, zoom_to = zoom.to, zoom_fov = zoom.fovTo; if (zoom.film) { try { zoom.film.v.pause(); } catch (_) {} } zoom = null; showFilm(null);
+      const dir = zoom.dir, zoom_to = zoom.to, zoom_fov = zoom.fovTo, zoomTarget = zoom.target || null;
+      if (zoom.film) { try { zoom.film.v.pause(); } catch (_) {} }
+      zoom = null; showFilm(null);
       roomMat.uniforms.uMixB.value = dir === 'in' ? 1 : 0;
       if (dir === 'in') {
         zoomed = true; document.body.classList.add('zoomed'); document.body.style.cursor = 'default';
         camera.up.copy(UP); setFov(zoom_fov); camera.position.copy(zoom_to); camera.lookAt(screenCenter); camera.updateMatrixWorld(); placeCrt();
         document.body.classList.toggle('small', Math.min(innerWidth, innerHeight) < 620);
+        ensureIframe(zoomTarget);
         reveal();
       } else { camera.up.copy(camUp); setFov(roomFov()); }
     }
   } else if (!zoomed) {
-    if (REDUCED) par.set(0, 0, 0);
-    else par.set(Math.sin(t * 0.21) * 0.010 + mouse.x * 0.028, Math.sin(t * 0.17 + 1.3) * 0.007 + mouse.y * 0.016, 0);
+    if (REDUCED) { par.set(0, 0, 0); mouseS.copy(mouse); }
+    else {
+      const kPar = 1 - Math.exp(-dt * 7.5);
+      mouseS.x += (mouse.x - mouseS.x) * kPar;
+      mouseS.y += (mouse.y - mouseS.y) * kPar;
+      par.set(Math.sin(t * 0.21) * 0.010 + mouseS.x * 0.028, Math.sin(t * 0.17 + 1.3) * 0.007 + mouseS.y * 0.016, 0);
+    }
     camera.position.copy(camPos0).add(par); camera.lookAt(lookTarget);
   }
   const live = zoomed && !zoom && crt.classList.contains('on');

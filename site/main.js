@@ -122,7 +122,7 @@ function makeSun(target, extent, mapSize, radius) {
   l.shadow.normalBias = 1.0;
   return l;
 }
-const sun = makeSun(new THREE.Vector3(-60, -160, -650), 1900, ROOM ? 2048 : 4096, 3);
+const sun = makeSun(new THREE.Vector3(-60, -160, -650), 1900, ROOM ? 1024 : 2048, 3);
 sun.shadow.camera.layers.set(LAYER_SHADOW); // only the cheap shadow proxies are drawn into the shadow map
 scene.add(sun, sun.target);
 const hemi = new THREE.HemisphereLight(0xb4d4ff, 0x40702a, params.has('noamb') ? 0 : Number(params.get('hemi') || 0.16));
@@ -157,7 +157,7 @@ const clouds = CLOUDS.map((c) => {
 const grassU = W.grassUniforms();
 const terrain = W.makeTerrain(grassU);
 scene.add(terrain);
-const GRASS_COUNT = SHOT ? 460000 : ROOM ? 160000 : PHONE ? Math.round(260000 * Math.min(1, (VW / VH) / 1.6)) : 260000;
+const GRASS_COUNT = SHOT ? 460000 : ROOM ? 100000 : PHONE ? Math.round(180000 * Math.min(1, (VW / VH) / 1.6)) : 180000;
 const grass = W.makeGrass({ count: GRASS_COUNT, camZ: D, uniforms: grassU, halfFov: Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * VW / VH * 1.06 });
 scene.add(grass);
 
@@ -399,7 +399,7 @@ const cursorProxy = makeCursor(proxyMat, true); // casts the cursor's shadow ont
 scene.add(cursorProxy);
 
 // ------------------------------------------------------------------ post: bloom + output (ACES/sRGB) + grain/vignette
-const rt = new THREE.WebGLRenderTarget(VW * DPR, VH * DPR, { type: THREE.HalfFloatType, samples: SHOT ? 0 : ROOM ? 2 : 4 });
+const rt = new THREE.WebGLRenderTarget(VW * DPR, VH * DPR, { type: THREE.HalfFloatType, samples: SHOT ? 0 : ROOM ? 0 : 2 });
 const composer = new EffectComposer(renderer, rt);
 composer.setPixelRatio(DPR);
 composer.setSize(VW, VH);
