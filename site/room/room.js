@@ -413,14 +413,87 @@ const roomMat = new THREE.ShaderMaterial({
   side: THREE.DoubleSide,
 });
 
-// ---------------------------------------------------------------- CRT screen (desktop canvas + zero-upload GPU screensaver)
+// ---------------------------------------------------------------- CRT screen (desktop canvas + themed GPU crossfade + zero-upload screensaver)
 const scr = document.createElement('canvas'); scr.width = 1024; scr.height = 768;
 const g = scr.getContext('2d');
 const scrTex = new THREE.CanvasTexture(scr); scrTex.colorSpace = THREE.SRGBColorSpace;
 scrTex.generateMipmaps = false; scrTex.minFilter = scrTex.magFilter = THREE.LinearFilter;
+const deskBlankTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+deskBlankTex.needsUpdate = true;
+const deskTexCache = new Map(), deskInflight = new Map();
+let deskFromTod = initTodName, deskToTod = initTodName, deskMix = 0, deskAnim = null, deskFallbackOn = false;
 const desk = new Image();
-desk.onload = () => { scrDirty = true; kick(); };
-desk.src = '/room/desktop.webp';
+desk.onload = () => { if (deskFallbackOn) { scrDirty = true; kick(); } };
+function ensureDeskTod(name) {
+  const norm = normTod(name);
+  if (!norm) return Promise.resolve(null);
+  if (deskTexCache.has(norm)) return Promise.resolve(deskTexCache.get(norm));
+  if (deskInflight.has(norm)) return deskInflight.get(norm);
+  const p = loadTex(`/room/desktop_${norm}.webp`).then((t) => {
+    t.anisotropy = 4;
+    deskTexCache.set(norm, t);
+    deskInflight.delete(norm);
+    if (norm === deskToTod && deskTexCache.size === 1) {
+      deskFromTod = norm; deskMix = 0; deskAnim = null;
+      crtMat.uniforms.uDeskA.value = t; crtMat.uniforms.uDeskB.value = t;
+      crtMat.uniforms.uDeskMix.value = 0; kick();
+    }
+    return t;
+  }).catch(() => {
+    deskInflight.delete(norm);
+    if (!deskTexCache.size) { deskFallbackOn = true; if (!desk.src) desk.src = '/room/desktop.webp'; }
+    return null;
+  });
+  deskInflight.set(norm, p);
+  return p;
+}
+function startDeskFade(name, durMs = 1200) {
+  const norm = normTod(name);
+  if (!norm) return;
+  const apply = (tex) => {
+    if (!tex || deskToTod !== norm) return;
+    if (durMs <= 0 || REDUCED || SHOT || !deskTexCache.has(deskFromTod)) {
+      deskFromTod = norm; deskMix = 0; deskAnim = null;
+      crtMat.uniforms.uDeskA.value = tex; crtMat.uniforms.uDeskB.value = tex;
+      crtMat.uniforms.uDeskMix.value = 0; kick();
+      return;
+    }
+    const baseTex = deskTexCache.get(deskFromTod);
+    if (baseTex === tex) {
+      deskMix = 0; deskAnim = null;
+      crtMat.uniforms.uDeskA.value = tex; crtMat.uniforms.uDeskB.value = tex;
+      crtMat.uniforms.uDeskMix.value = 0; return;
+    }
+    crtMat.uniforms.uDeskA.value = baseTex;
+    crtMat.uniforms.uDeskB.value = tex;
+    crtMat.uniforms.uDeskMix.value = 0;
+    deskMix = 0;
+    deskAnim = { t0: performance.now(), dur: durMs };
+    kick();
+  };
+  if (norm === deskToTod && (deskAnim || deskFromTod === norm)) {
+    if (deskTexCache.has(norm) && !deskAnim && crtMat.uniforms.uDeskA.value === deskBlankTex) apply(deskTexCache.get(norm));
+    return;
+  }
+  // Commit dominant visible theme if interrupted mid-fade so there is never a flash or jump.
+  if (deskAnim) deskFromTod = deskMix >= 0.5 ? deskToTod : deskFromTod;
+  deskToTod = norm;
+  const cached = deskTexCache.get(norm);
+  if (cached) apply(cached);
+  else ensureDeskTod(norm).then(apply);
+}
+function updateDeskFade(nowMs) {
+  if (!deskAnim) return;
+  const k = Math.min(1, (nowMs - deskAnim.t0) / deskAnim.dur);
+  deskMix = k * k * (3 - 2 * k);
+  crtMat.uniforms.uDeskMix.value = deskMix;
+  if (k >= 1) {
+    const tex = deskTexCache.get(deskToTod);
+    if (tex) { crtMat.uniforms.uDeskA.value = tex; crtMat.uniforms.uDeskB.value = tex; }
+    deskFromTod = deskToTod; deskMix = 0; deskAnim = null;
+    crtMat.uniforms.uDeskMix.value = 0;
+  }
+}
 let power = 0, bootT = -1;
 function roundRect(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.closePath(); }
 const SAVER_COLORS = ['#ff9f43', '#4ee4ff', '#6dff8f', '#b59cff', '#ff739e', '#ffe066'];
@@ -474,6 +547,18 @@ function drawScreen(dt = 0.016, t = 0) {
     return;
   }
   crtMat.uniforms.uSaverOn.value = 0;
+  const useGpuDesk = !deskFallbackOn && (deskTexCache.has(deskFromTod) || deskTexCache.has(deskToTod));
+  if (bootT >= 3.4 && useGpuDesk) {
+    crtMat.uniforms.uDeskOn.value = Math.min(1, (bootT - 3.4) / 0.6);
+    if (lastBootDraw < 3.4 || scrDirty) {
+      g.fillStyle = '#020305'; g.fillRect(0, 0, 1024, 768);
+      scrDirty = true;
+    }
+    lastBootDraw = bootT;
+    deskLoaded = true;
+    return;
+  }
+  crtMat.uniforms.uDeskOn.value = 0;
   // When exiting screensaver into desktop, allow one clean upload even if bootT >= 4.05.
   const doneFade = bootT >= 4.05 && desk.complete && desk.naturalWidth && deskLoaded;
   if (doneFade && !scrDirty && lastBootDraw >= 4.05) return;
@@ -504,6 +589,7 @@ function drawScreen(dt = 0.016, t = 0) {
 const crtMat = new THREE.ShaderMaterial({
   uniforms: {
     uTex: { value: scrTex }, uSaverTex: { value: saverTex },
+    uDeskA: { value: deskBlankTex }, uDeskB: { value: deskBlankTex }, uDeskMix: { value: 0 }, uDeskOn: { value: 0 },
     uSaverOn: { value: 0 }, uSaverAlpha: { value: 1 }, uSaverSplit: { value: svSplit },
     uSaverRect: { value: new THREE.Vector4(sv.x, sv.y, sv.w, sv.h) },
     uSaverCol: { value: _saverCol.clone() },
@@ -512,7 +598,7 @@ const crtMat = new THREE.ShaderMaterial({
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
   fragmentShader: `
-    uniform sampler2D uTex, uSaverTex; uniform float uSaverOn, uSaverAlpha, uSaverSplit, uTime, uPower, uFlipY, uBlank, uReduced;
+    uniform sampler2D uTex, uSaverTex, uDeskA, uDeskB; uniform float uDeskMix, uDeskOn, uSaverOn, uSaverAlpha, uSaverSplit, uTime, uPower, uFlipY, uBlank, uReduced;
     uniform vec4 uSaverRect; uniform vec3 uSaverCol; varying vec2 vUv;
     float sdRoundBox(vec2 p, vec2 b, float r){
       vec2 q = abs(p) - b + r;
@@ -538,7 +624,13 @@ const crtMat = new THREE.ShaderMaterial({
           col = mix(col, tint * 1.18, clamp(svs.a * uSaverAlpha, 0.0, 1.0));
         }
       } else {
-        col = texture2D(uTex, clamp(d, 0.0, 1.0)).rgb;
+        vec2 duv = clamp(d, 0.0, 1.0);
+        col = uDeskOn < 0.999 ? texture2D(uTex, duv).rgb : vec3(0.0);
+        if (uDeskOn > 0.001) {
+          vec3 da = uDeskMix < 0.999 ? texture2D(uDeskA, duv).rgb : vec3(0.0);
+          vec3 dc = uDeskMix <= 0.001 ? da : (uDeskMix >= 0.999 ? texture2D(uDeskB, duv).rgb : mix(da, texture2D(uDeskB, duv).rgb, uDeskMix));
+          col = uDeskOn >= 0.999 ? dc : mix(col, dc, uDeskOn);
+        }
       }
       col *= 0.90 + 0.10 * sin(d.y * 768.0 * 3.14159);
       col *= 1.0 - 0.42 * r2 * 2.0;
@@ -1127,6 +1219,7 @@ function preloadNextTod() {
   if (!hdrActive) return;
   const nxt = TOD_ORDER[(TOD_ORDER.indexOf(curTod) + 1) % TOD_ORDER.length];
   ensureHdrTod(nxt, true).catch(() => {});
+  ensureDeskTod(nxt).catch(() => {});
 }
 function ensureCurtainShared() {
   if (!hdrAtlasMeta || hdrAtlasSharedReady) return Promise.resolve(hdrAtlasSharedReady);
@@ -1196,7 +1289,7 @@ function initHdrPipeline() {
 
 // ---------------------------------------------------------------- curtain & Time-of-Day cycle state machine (true Cycles cloth atlas)
 let curtainState = 'idle', curtainT0 = 0, curtainClose = 0, curtainSwap = 0, curtainFrame = -1, queuedTod = null, curtainPinnedClosed = false;
-function applyTodVisuals(name, { syncDesktop = true, remember = true } = {}) {
+function applyTodVisuals(name, { syncDesktop = true, remember = true, instantDesk = false } = {}) {
   const norm = normTod(name);
   if (!norm) return;
   curTod = norm;
@@ -1207,16 +1300,19 @@ function applyTodVisuals(name, { syncDesktop = true, remember = true } = {}) {
   if (hdrActive) {
     if (!bindHdrTod(norm)) ensureHdrTod(norm, true).then(() => { if (curTod === norm) { bindHdrTod(norm); kick(); } }).catch(() => {});
   }
+  startDeskFade(norm, (instantDesk || SHOT || REDUCED) ? 0 : 1050);
   if (remember) { try { localStorage.setItem('kz.tod', norm); } catch (_) {} }
   if (syncDesktop) tellParentRoom({ kz: 'tod', tod: norm, instant: false });
 }
-applyTodVisuals(curTod, { syncDesktop: false, remember: false });
+applyTodVisuals(curTod, { syncDesktop: false, remember: false, instantDesk: true });
+ensureDeskTod(curTod).catch(() => {});
 
 const curNorm = normTod;
 // Ensure setTodWithCurtain / cycleTod also resume cleanly from 'pinned' test state.
 function setTodWithCurtain(targetTod) {
   const norm = curNorm(targetTod);
   if (!norm) return;
+  ensureDeskTod(norm).catch(() => {});
   if (hdrActive) { ensureCurtainShared().catch(() => {}); ensureHdrTod(norm, true).catch(() => {}); }
   if (curtainState === 'idle' || curtainState === 'pinned') {
     if (norm === curTod) return;
@@ -1271,6 +1367,7 @@ function updateCurtain(nowMs) {
     roomMat.uniforms.uClosed.value = 1;
     beamMat.uniforms.uStrength.value = 0; dustMat.uniforms.uOpacity.value = 0.15;
     if (ready) {
+      if (deskToTod !== target) startDeskFade(target, REDUCED ? 0 : 1350);
       if (hdrActive) {
         if (hdrUseRatio) roomMat.uniforms.tB.value = hdrPassCache.get(`envA_open_${target}`);
         else roomMat.uniforms.tA.value = hdrPassCache.get(`envA_closed_${target}`);
@@ -1525,7 +1622,7 @@ function enter(fast, target) {
     const swTarget = queuedTod || curTod;
     queuedTod = null; curtainSwap = 0; roomMat.uniforms.uCSwap.value = 0;
     curtainState = 'idle'; curtainFrame = -1; roomMat.uniforms.uCFrame.value = -1;
-    applyTodVisuals(swTarget);
+    applyTodVisuals(swTarget, { instantDesk: true });
   }
   closeLane(); closeArt(); setHover(null);
   saver = false; saverMode = 'off'; scrDirty = true;
@@ -1643,6 +1740,7 @@ window.__kzRoom = {
   get party() { return partyCur; },
   setParty(on, ms = 0) { clearTimeout(partyT); partyTarget = on ? 1 : 0; if (on && ms > 0) partyT = setTimeout(() => { partyTarget = 0; kick(); }, ms); kick(); },
   get curtain() { return { state: curtainState, close: curtainClose, frame: curtainFrame, swap: curtainSwap, atlasReady: hasAtlasFor(curTod) }; },
+  get desk() { return { from: deskFromTod, to: deskToTod, mix: deskMix, on: crtMat.uniforms.uDeskOn.value, ready: deskTexCache.has(deskToTod), cached: [...deskTexCache.keys()] }; },
   get saver() { return { active: saver, mode: saverMode, x: sv.x, y: sv.y, color: SAVER_COLORS[sv.ci] }; },
   setSaver(mode) { saverMode = mode; scrDirty = true; kick(); },
   toggleFairy(force) { toggleFairy(force); },
@@ -1738,7 +1836,7 @@ function frame(now) {
   // while the room just sits there (no pointer movement, no camera move) the slow drift, dust and twinkle are drawn at
   // half rate: it looks the same and halves the load
   const parallaxSettled = Math.abs(mouse.x - mouseS.x) < 0.002 && Math.abs(mouse.y - mouseS.y) < 0.002;
-  const isIdleHalf = !SHOT && !firstFrame && !zoom && !zoomed && parallaxSettled && curtainState === 'idle' && fairyAnim === 'idle' && Math.abs(lampTarget - lampCur) < 0.002 && now - lastInput > 2200;
+  const isIdleHalf = !SHOT && !firstFrame && !zoom && !zoomed && parallaxSettled && curtainState === 'idle' && !deskAnim && fairyAnim === 'idle' && Math.abs(lampTarget - lampCur) < 0.002 && now - lastInput > 2200;
   if (isIdleHalf && (halfTick = !halfTick)) { roomRaf = requestAnimationFrame(frame); return; }
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   // Never feed intentional idle half-rate frame deltas into the adaptive quality engine (prevents false downgrades).
@@ -1750,6 +1848,7 @@ function frame(now) {
   if (nextSaver && !saver) { saver = true; saverShownAt = now; }
   else if (!nextSaver && saver) { saver = false; scrDirty = true; }
   if (saver && now - saverShownAt > 18000 && !eggs.has('screensaver')) found('screensaver');
+  updateDeskFade(now);
   drawScreen(dt, t);
   if (scrDirty) { scrTex.needsUpdate = true; scrDirty = false; }
   const animT = REDUCED ? 0 : t;
