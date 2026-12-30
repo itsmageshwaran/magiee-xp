@@ -129,21 +129,22 @@ const gltfLoader = new GLTFLoader().setDRACOLoader(draco);
 const [meta, gltf, bootHdr] = await Promise.all([
   fetch('/room/room.json').then((r) => r.json()).then((m) => { prog.meta = 1; showP(); return m; }),
   gltfLoader.loadAsync('/room/room.glb', (e) => { if (e.total) { prog.glb = e.loaded / e.total; showP(); } }).then((g) => { prog.glb = 1; showP(); return g; }),
-  params.has('legacy') ? Promise.resolve(null) : fetch('/room/env/manifest.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+  params.has('legacy') ? Promise.resolve(null) : fetch('/room/env/manifest.json?v=v2-44e325c').then((r) => (r.ok ? r.json() : null)).catch(() => null),
 ]);
 const initTodName = (() => { try { const v = localStorage.getItem('kz.tod'); return v === 'day' ? 'afternoon' : (['morning', 'afternoon', 'sunset', 'night'].includes(v) ? v : 'sunset'); } catch (_) { return 'sunset'; } })();
+const envQ = (bootHdr && bootHdr.assetRev) ? `?v=${encodeURIComponent(bootHdr.assetRev)}` : '';
 let texA, bootHdrData = null;
 if (bootHdr && bootHdr.passes && bootHdr.tods) {
   try {
     const ext = bootHdr.ext || 'jpg';
     const useRatio = !!(bootHdr.curtainRgba && bootHdr.curtainRgba.ratioMaps);
     const [aO, aC, la, fa, lac, fac] = await Promise.all([
-      loadTex(`/room/env/envA_open_${initTodName}.${ext}`),
-      useRatio ? loadTex(`/room/env/envA_ratio_${initTodName}.webp`, { linear: true }) : loadTex(`/room/env/envA_closed_${initTodName}.${ext}`),
-      loadTex(`/room/env/deltaA_lamp.${ext}`),
-      loadTex(`/room/env/deltaA_fairy.${ext}`),
-      loadTex(`/room/env/deltaA_lamp_closed.${ext}`),
-      loadTex(`/room/env/deltaA_fairy_closed.${ext}`),
+      loadTex(`/room/env/envA_open_${initTodName}.${ext}${envQ}`),
+      useRatio ? loadTex(`/room/env/envA_ratio_${initTodName}.webp${envQ}`, { linear: true }) : loadTex(`/room/env/envA_closed_${initTodName}.${ext}${envQ}`),
+      loadTex(`/room/env/deltaA_lamp.${ext}${envQ}`),
+      loadTex(`/room/env/deltaA_fairy.${ext}${envQ}`),
+      loadTex(`/room/env/deltaA_lamp_closed.${ext}${envQ}`),
+      loadTex(`/room/env/deltaA_fairy_closed.${ext}${envQ}`),
     ]);
     texA = aO;
     bootHdrData = { manifest: bootHdr, aO, aC, la, fa, lac, fac, useRatio, ext };
@@ -1287,7 +1288,7 @@ function loadHdrPass(key) {
   const isAtlas = key.startsWith('curtain_rgba_') || key.startsWith('curtain_atlas_');
   const isRatio = key.startsWith('envA_ratio_');
   const ext = (key.startsWith('curtain_rgba_') || isRatio) ? 'webp' : (key.startsWith('curtain_atlas_') ? 'jpg' : hdrExt);
-  return loadTex(`/room/env/${key}.${ext}`, { atlas: isAtlas, linear: isRatio, warm: true }).then((t) => { hdrPassCache.set(key, t); return t; });
+  return loadTex(`/room/env/${key}.${ext}${envQ}`, { atlas: isAtlas, linear: isRatio, warm: true }).then((t) => { hdrPassCache.set(key, t); return t; });
 }
 function touchTodLru(name) {
   const i = todLru.indexOf(name);
