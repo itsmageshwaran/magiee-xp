@@ -181,6 +181,50 @@ elif mode == 'pack':
         sz = os.path.getsize(out_p)
         results[key] = {'key': key, 'file': f'{key}.webp', 'w': fw, 'h': fh, 'pad': TILE_PAD, 'cols': COLS, 'rows': ROWS, 'frames': N_FRAMES, 'bytes': sz}
         print(f'PACKED {key}.webp {atlas.shape[1]}x{atlas.shape[0]} {sz//1024} KB')
+    def _robust_line(pts):
+        vs = np.array([p[0] for p in pts], np.float64)
+        xs = np.array([p[1] for p in pts], np.float64)
+        m, b = np.polyfit(vs, xs, 1)
+        for _ in range(4):
+            res = xs - (b + m * vs)
+            mad = np.median(np.abs(res - np.median(res))) + 1e-4
+            keep = np.abs(res) < 2.2 * mad + 0.004
+            if keep.sum() < 6:
+                break
+            m, b = np.polyfit(vs[keep], xs[keep], 1)
+        return float(b), float(m)
+
+    edges = []
+    if os.path.isdir(ref_dir):
+        last_l = last_r = None
+        for fi in range(N_FRAMES):
+            im = np.asarray(Image.open(os.path.join(ref_dir, f'f{fi:02d}.png')).convert('RGBA'))
+            a = im[..., 3] > 128
+            bl, br = [], []
+            for y in range(120, min(720, fh - 40), 8):
+                xs = np.where(a[y, :])[0]
+                gs = np.where(np.diff(xs) > 6)[0]
+                cand = [g for g in gs if xs[g] > 120 and xs[g + 1] < 560 and (xs[g + 1] - xs[g]) >= 8]
+                if cand:
+                    g = max(cand, key=lambda idx: xs[idx + 1] - xs[idx])
+                    bl.append((y / (fh - 1), xs[g] / (fw - 1)))
+                    br.append((y / (fh - 1), xs[g + 1] / (fw - 1)))
+            if len(bl) >= 12 and fi <= 13:
+                L0, Ls = _robust_line(bl)
+                R0, Rs = _robust_line(br)
+                if abs(Ls) > 0.35 and last_l:
+                    L0, Ls = float(np.median([p[1] for p in bl]) - last_l[1] * np.median([p[0] for p in bl])), last_l[1]
+                if abs(Rs) > 0.35 and last_r:
+                    R0, Rs = float(np.median([p[1] for p in br]) - last_r[1] * np.median([p[0] for p in br])), last_r[1]
+                last_l, last_r = (L0, Ls), (R0, Rs)
+            else:
+                sv = 0.45
+                sx = 0.5 * ((last_l[0] + last_l[1] * sv) + (last_r[0] + last_r[1] * sv)) if (last_l and last_r) else 0.598
+                Ls = last_l[1] if last_l else -0.105
+                Rs = last_r[1] if last_r else -0.005
+                L0, R0 = sx - Ls * sv, sx - Rs * sv
+            edges.append([round(L0, 5), round(Ls, 5), round(R0, 5), round(Rs, 5)])
+
     mpath = os.path.join(SITE_ENV, 'manifest.json')
     manifest = json.load(open(mpath, 'r', encoding='utf-8'))
     manifest['curtainRgba'] = {
@@ -193,6 +237,8 @@ elif mode == 'pack':
         'atlases': results,
         'totalBytes': sum(r['bytes'] for r in results.values()),
     }
+    if len(edges) == N_FRAMES:
+        manifest['curtainRgba']['edges'] = edges
     with open(mpath, 'w', encoding='utf-8') as f:
         json.dump(manifest, f, indent=2)
     print('MANIFEST_UPDATED totalBytes=', manifest['curtainRgba']['totalBytes'])
