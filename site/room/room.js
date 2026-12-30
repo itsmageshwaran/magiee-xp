@@ -437,45 +437,48 @@ const roomMat = new THREE.ShaderMaterial({
       return dm1 >= fd - 0.015 && dm1 <= fd + 0.7 && dm2 >= fd - 0.015 && dm2 <= fd + 0.7;
     }
     vec3 fillScan(sampler2D dm, vec2 uv, float fd, vec3 fallback, bool isB){
-      // Horizontal scanline disocclusion inpaint (GLSL ES 1.00 safe): pulls exact same-row wall/curtain/sky/sill/desk
-      // from left & right clean background pixels (12 taps max, 2-tap soft average on winning side to kill seam bands).
-      vec3 cL = vec3(0.0), cR = vec3(0.0);
+      // Depth-only scan loop finds winning clean background UVs first;
+      // evalA/evalB are referenced strictly twice at the bottom so ANGLE/D3D11 fxc.exe compiles sub-second.
+      vec2 qL = vec2(-1.0), qR = vec2(-1.0), qV = vec2(-1.0);
       float dL = 0.0, dR = 0.0, ddL = 9.0, ddR = 9.0;
       for (int i = 0; i < 6; i++){
         float fi = float(i);
         float s = 0.014 + fi * (0.012 + 0.003 * fi);
         if (dL == 0.0) {
           vec2 q = vec2(uv.x - s, uv.y);
-          if (q.x > 0.002 && isBgClean(dm, q, fd, -1.0)) {
-            vec2 q2 = vec2(max(0.002, q.x - 0.008), q.y);
-            cL = isB ? 0.5 * (evalB(q) + evalB(q2)) : 0.5 * (evalA(q) + evalA(q2));
-            dL = s; ddL = abs(lin(texture2D(dm, q).r) - fd);
-          }
+          if (q.x > 0.002 && isBgClean(dm, q, fd, -1.0)) { qL = q; dL = s; ddL = abs(lin(texture2D(dm, q).r) - fd); }
         }
         if (dR == 0.0) {
           vec2 q = vec2(uv.x + s, uv.y);
-          if (q.x < 0.998 && isBgClean(dm, q, fd, 1.0)) {
-            vec2 q2 = vec2(min(0.998, q.x + 0.008), q.y);
-            cR = isB ? 0.5 * (evalB(q) + evalB(q2)) : 0.5 * (evalA(q) + evalA(q2));
-            dR = s; ddR = abs(lin(texture2D(dm, q).r) - fd);
-          }
+          if (q.x < 0.998 && isBgClean(dm, q, fd, 1.0)) { qR = q; dR = s; ddR = abs(lin(texture2D(dm, q).r) - fd); }
         }
         if (dL > 0.0 && dR > 0.0) break;
       }
+      vec2 q1 = vec2(-1.0), q2 = vec2(-1.0);
+      float mixW = 0.0;
       if (dL > 0.0 && dR > 0.0) {
         float tD = smoothstep(-0.06, 0.06, ddR - ddL);
         float wL = (1.0 / dL) * tD, wR = (1.0 / dR) * (1.0 - tD);
-        return (wL + wR > 0.001) ? (cL * wL + cR * wR) / (wL + wR) : (ddL < ddR ? cL : cR);
+        bool pickL = wL >= wR;
+        q1 = pickL ? qL : qR;
+        q2 = pickL ? qR : qL;
+        mixW = min(wL, wR) / max(wL + wR, 0.001);
+        if (mixW < 0.14) mixW = 0.0;
+      } else if (dL > 0.0 || dR > 0.0) {
+        q1 = dL > 0.0 ? qL : qR;
+      } else {
+        for (int i = 0; i < 4; i++){
+          float s = 0.016 + float(i) * 0.020;
+          vec2 qu = vec2(uv.x, uv.y + s), qd = vec2(uv.x, uv.y - s);
+          if (qV.x < 0.0 && qu.y < 0.998 && lin(texture2D(dm, qu).r) >= fd - 0.015) qV = qu;
+          if (qV.x < 0.0 && qd.y > 0.002 && lin(texture2D(dm, qd).r) >= fd - 0.015) qV = qd;
+        }
+        q1 = qV;
       }
-      if (dL > 0.0) return cL;
-      if (dR > 0.0) return cR;
-      for (int i = 0; i < 4; i++){
-        float s = 0.016 + float(i) * 0.020;
-        vec2 qu = vec2(uv.x, uv.y + s), qd = vec2(uv.x, uv.y - s);
-        if (qu.y < 0.998 && lin(texture2D(dm, qu).r) >= fd - 0.015) return isB ? evalB(qu) : evalA(qu);
-        if (qd.y > 0.002 && lin(texture2D(dm, qd).r) >= fd - 0.015) return isB ? evalB(qd) : evalA(qd);
-      }
-      return fallback * 0.5;
+      if (q1.x < 0.0) return fallback * 0.5;
+      vec3 c1 = isB ? evalB(q1) : evalA(q1);
+      if (mixW > 0.0) c1 = mix(c1, isB ? evalB(q2) : evalA(q2), mixW);
+      return c1;
     }
     vec3 fillA(sampler2D dm, vec2 uv, float fd, vec3 fallback){ return fillScan(dm, uv, fd, fallback, false); }
     vec3 fillB(sampler2D dm, vec2 uv, float fd, vec3 fallback){ return fillScan(dm, uv, fd, fallback, true); }
