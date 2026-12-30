@@ -68,8 +68,27 @@ const bar = document.querySelector('#loadbar i');
 const prog = { meta: 0, glb: 0, a: 0 };
 const showP = () => { bar.style.width = Math.round(4 + 172 * (prog.meta * 0.05 + prog.glb * 0.45 + prog.a * 0.5)) + 'px'; };
 const texLoader = new THREE.TextureLoader();
-function loadTex(url, opts = {}) {
-  return texLoader.loadAsync(url).then((t) => {
+const _idleWarmQueue = [];
+let _idleWarmTimer = 0;
+function scheduleTexWarm(t) {
+  if (!t || _idleWarmQueue.includes(t)) return;
+  _idleWarmQueue.push(t);
+  if (_idleWarmTimer) return;
+  const pump = () => {
+    _idleWarmTimer = 0;
+    if (!_idleWarmQueue.length) return;
+    if (document.hidden || (typeof zoom !== 'undefined' && zoom) || (typeof curtainState !== 'undefined' && curtainState !== 'idle')) {
+      _idleWarmTimer = setTimeout(pump, 450);
+      return;
+    }
+    const next = _idleWarmQueue.shift();
+    try { renderer.initTexture(next); } catch (_) {}
+    if (_idleWarmQueue.length) _idleWarmTimer = (typeof requestIdleCallback === 'function' ? requestIdleCallback(pump, { timeout: 600 }) : setTimeout(pump, 80));
+  };
+  _idleWarmTimer = (typeof requestIdleCallback === 'function' ? requestIdleCallback(pump, { timeout: 600 }) : setTimeout(pump, 120));
+}
+async function loadTex(url, opts = {}) {
+  const cfg = (t) => {
     t.colorSpace = opts.linear ? THREE.NoColorSpace : THREE.SRGBColorSpace;
     t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
     if (opts.atlas) {
@@ -83,7 +102,27 @@ function loadTex(url, opts = {}) {
       t.generateMipmaps = true;
     }
     return t;
-  });
+  };
+  if (typeof createImageBitmap === 'function' && !opts.noBitmap) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const blob = await res.blob();
+      const bmp = await createImageBitmap(blob, {
+        imageOrientation: 'flipY',
+        premultiplyAlpha: 'none',
+        colorSpaceConversion: 'none',
+      });
+      const t = new THREE.Texture(bmp);
+      // Orientation already flipped off-main-thread by createImageBitmap; avoid WebGL warning/no-op.
+      t.flipY = false;
+      t.needsUpdate = true;
+      cfg(t);
+      if (opts.warm) scheduleTexWarm(t);
+      return t;
+    } catch (_) { /* fall through to TextureLoader */ }
+  }
+  return texLoader.loadAsync(url).then((t) => { cfg(t); if (opts.warm) scheduleTexWarm(t); return t; });
 }
 const draco = new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/libs/draco/');
 const gltfLoader = new GLTFLoader().setDRACOLoader(draco);
@@ -222,6 +261,9 @@ const roomMat = new THREE.ShaderMaterial({
             vec3 lampC = decHdr(texture2D(tALampClosed, c).rgb);
             lampA = uClosed >= 0.999 ? lampC : mix(lampA, lampC, uClosed);
           }
+          // Soft tungsten highlight shoulder recovers keyboard keycaps, camera body, Rubik's cube & notebook detail.
+          float lLumA = dot(lampA, vec3(0.2126, 0.7152, 0.0722));
+          lampA *= 0.66 / (1.0 + lLumA * 0.16);
           tot += uLamp * lampA;
         }
         if (uFairy > 0.001) {
@@ -238,6 +280,7 @@ const roomMat = new THREE.ShaderMaterial({
             if (c.x >= uCCrop.x && c.x <= uCCrop.z && c.y >= uCCrop.y && c.y <= uCCrop.w) {
               float maxF = uCGrid.z - 1.0;
               float cf = clamp(uCFrame, 0.0, maxF);
+              // Crisp nearest-pose lookup eliminates semi-transparent double-curtain leading-edge ghosting and halves atlas fetches.
               float f0 = floor(cf + 0.5);
               float f1 = f0;
               float ft = 0.0;
@@ -268,6 +311,8 @@ const roomMat = new THREE.ShaderMaterial({
                 if (uLamp > 0.001) {
                   vec3 cl = decHdr(texture2D(tCLamp, tuv0).rgb);
                   if (ft > 0.001) cl = mix(cl, decHdr(texture2D(tCLamp, tuv1).rgb), ft);
+                  float lLumC = dot(cl, vec3(0.2126, 0.7152, 0.0722));
+                  cl *= 0.66 / (1.0 + lLumC * 0.16);
                   ct += uLamp * cl;
                 }
                 if (uFairy > 0.001) {
@@ -285,9 +330,9 @@ const roomMat = new THREE.ShaderMaterial({
             if (cmask > 0.001) {
               float maxF = uCGrid.z - 1.0;
               float cf = clamp(uCFrame, 0.0, maxF);
-              float f0 = floor(cf);
-              float f1 = min(f0 + 1.0, maxF);
-              float ft = smoothstep(0.22, 0.78, cf - f0);
+              float f0 = floor(cf + 0.5);
+              float f1 = f0;
+              float ft = 0.0;
               vec2 tuv0 = curtainTileUv(c, f0);
               vec2 tuv1 = curtainTileUv(c, f1);
               vec3 ct = decHdr(texture2D(tCEnv, tuv0).rgb);
@@ -321,7 +366,12 @@ const roomMat = new THREE.ShaderMaterial({
       vec2 c = clamp(uv, 0.001, 0.999);
       if (uHdr > 0.5) {
         vec3 tot = decHdr(texture2D(tB, c).rgb);
-        if (uLamp > 0.001) tot += uLamp * decHdr(texture2D(tBLamp, c).rgb);
+        if (uLamp > 0.001) {
+          vec3 lampB = decHdr(texture2D(tBLamp, c).rgb);
+          float lLumB = dot(lampB, vec3(0.2126, 0.7152, 0.0722));
+          lampB *= 0.66 / (1.0 + lLumB * 0.16);
+          tot += uLamp * lampB;
+        }
         if (uFairy > 0.001) tot += uFairy * decHdr(texture2D(tBFairy, c).rgb);
         return applyAgx(tot);
       }
@@ -883,11 +933,11 @@ function roomFov() {
 function fitFov() { camera.aspect = innerWidth / innerHeight; camera.fov = roomFov(); camera.updateProjectionMatrix(); }
 fitFov(); camera.position.copy(camPos0); camera.lookAt(lookTarget);
 
-// ---------------------------------------------------------------- post: gentle bloom, vignette, grain
+// ---------------------------------------------------------------- post: restrained early-2000s bloom, soft vignette, fine film grain
 const composer = new EffectComposer(renderer);
 composer.setPixelRatio(DPR); composer.setSize(innerWidth, innerHeight);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.15, 0.65, 0.94);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.09, 0.50, 0.96);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 const finish = new ShaderPass({
@@ -898,8 +948,8 @@ const finish = new ShaderPass({
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main(){
       vec3 c = texture2D(tDiffuse, vUv).rgb;
-      vec2 q = vUv - 0.5; c *= 1.0 - 0.75 * dot(q, q);
-      c += (h(vUv * uRes + fract(uTime) * 91.0) - 0.5) * 0.028;
+      vec2 q = vUv - 0.5; c *= 1.0 - 0.46 * dot(q, q);
+      c += (h(vUv * uRes + fract(uTime) * 91.0) - 0.5) * 0.012;
       gl_FragColor = vec4(c, 1.0);
     }`,
 });
@@ -1173,7 +1223,7 @@ function loadHdrPass(key) {
   const isAtlas = key.startsWith('curtain_rgba_') || key.startsWith('curtain_atlas_');
   const isRatio = key.startsWith('envA_ratio_');
   const ext = (key.startsWith('curtain_rgba_') || isRatio) ? 'webp' : (key.startsWith('curtain_atlas_') ? 'jpg' : hdrExt);
-  return loadTex(`/room/env/${key}.${ext}`, { atlas: isAtlas, linear: isRatio }).then((t) => { hdrPassCache.set(key, t); return t; });
+  return loadTex(`/room/env/${key}.${ext}`, { atlas: isAtlas, linear: isRatio, warm: true }).then((t) => { hdrPassCache.set(key, t); return t; });
 }
 function touchTodLru(name) {
   const i = todLru.indexOf(name);
@@ -1719,7 +1769,7 @@ if (window.visualViewport) window.visualViewport.addEventListener('resize', sync
 initHdrPipeline();
 setTimeout(() => radio.warm(), 6000);      // fetch the station list ahead of the first click on the radio
 const roomQuality = createQualityEngine({
-  isBusy: () => !!zoom || zoomed || document.hidden,
+  isBusy: () => !!zoom || zoomed || curtainState !== 'idle' || !!deskAnim || fairyAnim !== 'idle' || document.hidden,
   onChange: (tier) => {
     if (SHOT) return;
     bloom.enabled = tier.bloom;

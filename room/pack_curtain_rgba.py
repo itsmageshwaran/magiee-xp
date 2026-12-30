@@ -5,11 +5,11 @@ from PIL import Image, ImageFilter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SITE_ENV = os.path.abspath(os.path.join(HERE, '..', 'site', 'room', 'env'))
-STAGE = os.path.join(HERE, 'build_curtain_rgba')
+STAGE = os.path.join(HERE, 'build_curtain_rgba_v2')
 OUT_VFX = os.path.abspath(os.path.join(HERE, '..', '..', 'audit', 'evidence', 'vfx_fix'))
 os.makedirs(OUT_VFX, exist_ok=True)
 
-CROP_U0, CROP_V0, CROP_U1, CROP_V1 = 0.630, 0.420, 1.000, 0.945
+CROP_U0, CROP_V0, CROP_U1, CROP_V1 = 0.630, 0.388, 1.000, 0.945
 COLS, ROWS, N_FRAMES, TILE_PAD = 4, 4, 16, 2
 K_ENC, MAX_Y = 0.55, 0.985
 
@@ -64,6 +64,10 @@ def dilate_rgb_into_transparent(arr_u8, iters=3):
 def pad_tile(arr_u8, pad=TILE_PAD):
     return np.pad(arr_u8, ((pad, pad), (pad, pad), (0, 0)), mode='edge')
 
+def smoothstep_np(e0, e1, x):
+    t = np.clip((x - e0) / (e1 - e0), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
 def build_ratios():
     out_meta = {}
     for tod in ('morning', 'afternoon', 'sunset', 'night'):
@@ -71,17 +75,19 @@ def build_ratios():
         c_im = Image.open(os.path.join(SITE_ENV, f'envA_closed_{tod}.jpg')).resize((320, 320), Image.BILINEAR)
         Lo = dec_hdr(np.asarray(o_im, np.float32) / 255.0)
         Lc = dec_hdr(np.asarray(c_im, np.float32) / 255.0)
+        yo = Lo[..., 0] * 0.2126 + Lo[..., 1] * 0.7152 + Lo[..., 2] * 0.0722
+        yc = Lc[..., 0] * 0.2126 + Lc[..., 1] * 0.7152 + Lc[..., 2] * 0.0722
+        ratio_y = np.clip(yc / np.maximum(yo, 0.012), 0.14, 1.00)
         yy, xx = np.mgrid[0:320, 0:320].astype(np.float32) / 319.0
-        # Mask ONLY behind closed curtain cloth & buried pencil region so zero orange curtain glow bleeds onto bear/pen_pot.
-        curt_mask = (xx > 0.725) & (yy > 0.055) & (yy < 0.565)
-        pencil_mask = (xx > 0.695) & (xx < 0.77) & (yy > 0.455) & (yy < 0.575)
-        raw_ratio = np.clip(Lc / np.maximum(Lo, 0.008), 0.04, 1.02)
-        border = raw_ratio[(xx > 0.58) & (xx < 0.68) & (yy > 0.16) & (yy < 0.62)]
-        fill_val = np.median(border, axis=0) if len(border) else np.array([0.55, 0.55, 0.55], np.float32)
-        clean_r = raw_ratio.copy()
-        clean_r[curt_mask | pencil_mask] = fill_val
-        r_u8 = np.clip(np.round((clean_r / 1.05) * 255.0), 0, 255).astype(np.uint8)
-        r_blur = Image.fromarray(r_u8, 'RGB').filter(ImageFilter.GaussianBlur(1.1))
+        win_w = smoothstep_np(0.68, 0.76, xx) * smoothstep_np(0.02, 0.10, yy) * (1.0 - smoothstep_np(0.50, 0.62, yy))
+        int_mask = (xx > 0.42) & (xx < 0.65) & (yy > 0.18) & (yy < 0.58)
+        fill_y = float(np.median(ratio_y[int_mask])) if int_mask.any() else 0.48
+        clean_y = ratio_y * (1.0 - win_w) + np.minimum(fill_y * 1.15, 0.78) * win_w
+        r_rgb = np.stack([clean_y, clean_y * 0.99, clean_y * 0.98], axis=-1)
+        if tod == 'night':
+            r_rgb = np.clip(0.55 + r_rgb * 0.45, 0.48, 1.0)
+        r_u8 = np.clip(np.round((r_rgb / 1.05) * 255.0), 0, 255).astype(np.uint8)
+        r_blur = Image.fromarray(r_u8, 'RGB').filter(ImageFilter.GaussianBlur(7.5))
         out_p = os.path.join(SITE_ENV, f'envA_ratio_{tod}.webp')
         r_blur.save(out_p, format='WEBP', quality=86, method=6)
         out_meta[tod] = os.path.getsize(out_p)
@@ -167,7 +173,7 @@ elif mode == 'pack':
             if key in ('curtain_rgba_lamp', 'curtain_rgba_fairy') and os.path.isdir(ref_dir):
                 ref_u8 = np.asarray(Image.open(os.path.join(ref_dir, f'f{fi:02d}.png')).convert('RGBA'))
                 u8[..., 3] = ref_u8[..., 3]
-            u8 = dilate_rgb_into_transparent(u8, 3)
+            u8 = dilate_rgb_into_transparent(u8, 4)
             r, c = divmod(fi, COLS)
             atlas[r * ph:(r + 1) * ph, c * pw:(c + 1) * pw] = pad_tile(u8, TILE_PAD)
         out_p = os.path.join(SITE_ENV, f'{key}.webp')

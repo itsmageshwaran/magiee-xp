@@ -215,7 +215,7 @@
   "curtainRgba": {
     "crop": [
       0.63,
-      0.42,
+      0.388,
       1.0,
       0.945
     ],
@@ -223,84 +223,84 @@
     "rows": 4,
     "frames": 16,
     "frameW": 592,
-    "frameH": 840,
+    "frameH": 892,
     "pad": 2,
     "format": "webp",
     "ratioScale": 1.05,
     "ratioMaps": {
-      "morning": 7500,
-      "afternoon": 7452,
-      "sunset": 7710,
-      "night": 6346
+      "morning": 2124,
+      "afternoon": 2070,
+      "sunset": 2042,
+      "night": 944
     },
     "atlases": {
       "curtain_rgba_sunset": {
         "key": "curtain_rgba_sunset",
         "file": "curtain_rgba_sunset.webp",
         "w": 592,
-        "h": 840,
+        "h": 892,
         "pad": 2,
         "cols": 4,
         "rows": 4,
         "frames": 16,
-        "bytes": 270998
+        "bytes": 295342
       },
       "curtain_rgba_morning": {
         "key": "curtain_rgba_morning",
         "file": "curtain_rgba_morning.webp",
         "w": 592,
-        "h": 840,
+        "h": 892,
         "pad": 2,
         "cols": 4,
         "rows": 4,
         "frames": 16,
-        "bytes": 242096
+        "bytes": 270916
       },
       "curtain_rgba_afternoon": {
         "key": "curtain_rgba_afternoon",
         "file": "curtain_rgba_afternoon.webp",
         "w": 592,
-        "h": 840,
+        "h": 892,
         "pad": 2,
         "cols": 4,
         "rows": 4,
         "frames": 16,
-        "bytes": 232218
+        "bytes": 261548
       },
       "curtain_rgba_night": {
         "key": "curtain_rgba_night",
         "file": "curtain_rgba_night.webp",
         "w": 592,
-        "h": 840,
+        "h": 892,
         "pad": 2,
         "cols": 4,
         "rows": 4,
         "frames": 16,
-        "bytes": 230988
+        "bytes": 250120
       },
       "curtain_rgba_lamp": {
         "key": "curtain_rgba_lamp",
         "file": "curtain_rgba_lamp.webp",
         "w": 592,
-        "h": 840,
+        "h": 892,
         "pad": 2,
         "cols": 4,
         "rows": 4,
         "frames": 16,
-        "bytes": 201950
+        "bytes": 226400
       },
       "curtain_rgba_fairy": {
         "key": "curtain_rgba_fairy",
         "file": "curtain_rgba_fairy.webp",
         "w": 592,
-        "h": 840,
+        "h": 892,
         "pad": 2,
         "cols": 4,
         "rows": 4,
         "frames": 16,
-        "bytes": 178938
+        "bytes": 193942
       }
     },
-    "totalBytes": 1357188
+    "totalBytes": 1498268
   }
 }

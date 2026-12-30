@@ -31,7 +31,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SITE_ENV = os.path.abspath(os.path.join(HERE, '..', 'site', 'room', 'env'))
-STAGE = os.path.join(HERE, 'build_curtain_rgba')
+STAGE = os.path.join(HERE, 'build_curtain_rgba_v2')
 os.makedirs(SITE_ENV, exist_ok=True)
 os.makedirs(STAGE, exist_ok=True)
 
@@ -39,10 +39,9 @@ args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ['poc']
 MODE = args[0]
 
 # Exact tight CamA UV crop box covering curtain_rod, curtainL/R open -> closed, window.
-# Verified by probe_uv_bounds.py:
-#   L_closed u=[0.634,0.879] v=[0.428,0.934], R_closed u=[0.818,1.147] v=[0.413,0.962]
+# Widened CROP_V0 from 0.420 -> 0.388 so closed draped hem NEVER clips flat along bottom tile edge!
 CROP_U0, CROP_U1 = 0.630, 1.000
-CROP_V0, CROP_V1 = 0.420, 0.945
+CROP_V0, CROP_V1 = 0.388, 0.945
 K_ENC = 0.55
 MAX_Y = 0.985
 
@@ -239,13 +238,15 @@ def update_curtain_pose(obj, side, k_raw):
             x = x_outer + (x_in - x_outer) * u_pull
             # Spatial y-clearance profile so cloth hugs the room's actual obstacles realistically!
             if side == 'L':
-                # Behind pen_pot/pens (y=0.684, fold min ~0.662) for x<=0.896, draping cleanly to 0.612 over sill for x>=0.948
-                sill_t = smoothstep(0.896, 0.948, x)
-                y_target = 0.684 * (1.0 - sill_t) + 0.612 * sill_t
+                # Clear window sill (y_min=0.630, z=[0.910,0.950]) cleanly everywhere x>=0.892 so NO white bar pokes through,
+                # while staying behind pen_pot/pens (x=[0.830,0.890], y=[0.590,0.650])!
+                sill_t = smoothstep(0.888, 0.908, x)
+                sill_lip = smoothstep(0.890, 0.912, x) * smoothstep(0.84, 0.90, z0 + (z1 - z0) * v) * (1.0 - smoothstep(0.96, 1.04, z0 + (z1 - z0) * v))
+                y_target = 0.680 * (1.0 - sill_t) + 0.610 * sill_t - 0.012 * sill_lip
             else:
-                # Matches curtainL seamlessly at center x=1.25 (y=0.612), gently drapes forward to 0.528 around plant leaves
+                # Matches curtainL seamlessly at center x=1.25 (y=0.610), gently drapes forward to 0.526 around plant leaves
                 plant_in = smoothstep(1.250, 1.335, x) * (1.0 - smoothstep(1.560, 1.660, x))
-                y_target = 0.612 * (1.0 - plant_in) + 0.528 * plant_in
+                y_target = 0.610 * (1.0 - plant_in) + 0.526 * plant_in
             y_drape_c = y_open_base * (v ** 1.45) + y_target * hang_curve
             y_drape = y_open_base * (1.0 - drape_fac) + y_drape_c * drape_fac
             fold_wave = math.sin(u * math.pi * 9.0)
@@ -259,6 +260,12 @@ def update_curtain_pose(obj, side, k_raw):
             dz = 0.008 * (vel ** 1.4) * hang * u
             z = z0 + (z1 - z0) * v + dz
             y = y_drape + fold + billow
+            # Smooth physical sill clearance: ZERO fold trough ever penetrates solid sill (y=[0.630,0.850], z=[0.910,0.950])!
+            sill_x = smoothstep(0.886, 0.912, x) * (1.0 - smoothstep(1.745, 1.780, x))
+            sill_z = smoothstep(0.82, 0.88, z) * (1.0 - smoothstep(0.97, 1.06, z))
+            sill_env = sill_x * sill_z * smoothstep(0.02, 0.22, local_c)
+            if y > 0.614:
+                y = y * (1.0 - sill_env) + 0.614 * sill_env
             coords[idx] = x; coords[idx + 1] = y; coords[idx + 2] = z
             idx += 3
     me.vertices.foreach_set('co', coords)
@@ -369,6 +376,17 @@ def render_crop_rgba_hdr(k_raw, spp):
 
 set_holdout_all(True)
 
+if MODE == 'poc_sill':
+    apply_env('sunset', False, False)
+    for k in (0.35, 0.50, 0.75):
+        t1 = time.time()
+        rgba_lin, w, h = render_crop_rgba_hdr(k, 28)
+        p_out = os.path.join(STAGE, f'poc_sill_k{int(k*100):03d}.png')
+        save_hdr_rgba_png(bpy, scene, rgba_lin, p_out, premul_in=True)
+        print(f'POC_SILL k={k:.2f} {w}x{h} {time.time()-t1:.1f}s', flush=True)
+    os.chdir(cwd0)
+    sys.exit(0)
+
 if MODE == 'poc':
     # Save 3 straight-alpha HDR-encoded PNGs (k=0.0, 0.5, 1.0) at 1600px-eq (592x840) @ 48 spp!
     for k in (0.0, 0.5, 1.0):
@@ -409,12 +427,12 @@ def render_rgba_frames(key, env_name, lamp_on, fairy_on, spp):
     print('FRAMES_DONE', json.dumps({'key': key, 'w': w, 'h': h, 'frames': N_FRAMES, 'spp': spp, 's': round(time.time() - t0, 1)}), flush=True)
 
 ATLAS_JOBS = [
-    ('curtain_rgba_sunset',    'sunset',    False, False, 32),
-    ('curtain_rgba_morning',   'morning',   False, False, 32),
-    ('curtain_rgba_afternoon', 'afternoon', False, False, 32),
-    ('curtain_rgba_night',     'night',     False, False, 32),
-    ('curtain_rgba_lamp',      'dark',      True,  False, 24),
-    ('curtain_rgba_fairy',     'dark',      False, True,  24),
+    ('curtain_rgba_sunset',    'sunset',    False, False, 24),
+    ('curtain_rgba_morning',   'morning',   False, False, 24),
+    ('curtain_rgba_afternoon', 'afternoon', False, False, 24),
+    ('curtain_rgba_night',     'night',     False, False, 24),
+    ('curtain_rgba_lamp',      'dark',      True,  False, 16),
+    ('curtain_rgba_fairy',     'dark',      False, True,  16),
 ]
 for j in ATLAS_JOBS:
     render_rgba_frames(*j)
