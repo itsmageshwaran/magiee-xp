@@ -1,6 +1,7 @@
-// Magiee XP: "My Music" (owner: music). Explorer-style playlist window that drives the
-// official Spotify embed through Spotify's iFrame API. The compact Spotify player stays
-// visible inside the window at all times; our transport bar just sends it commands.
+// Magiee XP: "My Music" (owner: music). Explorer-style playlist window with instant,
+// lag-free native HTML5 audio playback using official Spotify 30-second previews, plus
+// an on-demand official Spotify embed toggle for logged-in full-track listening.
+import { getVolume, isMuted, onChange as onVolChange } from '../lib/sound.js';
 
 const DEFAULT_PLAYLIST = '0sW1lFBnd9AfoHczP7II6j';
 const IFRAME_API = 'https://open.spotify.com/embed/iframe-api/v1';
@@ -44,6 +45,10 @@ async function fetchJSON(url) {
 }
 
 async function loadPlaylist(id) {
+  try {
+    const d = await fetchJSON('/api/spotify?previews=1&playlist=' + encodeURIComponent(id));
+    if (validPlaylist(d)) return d;
+  } catch (_) { /* fall through to non-preview or snapshot */ }
   try {
     const d = await fetchJSON('/api/spotify?playlist=' + encodeURIComponent(id));
     if (validPlaylist(d)) return d;
@@ -156,11 +161,41 @@ export default {
       pane: false,
       preview: false,
       skipFails: 0,
-      mode: 'loading',      // 'loading' | 'api' | 'fallback'
+      mode: 'loading',      // 'loading' | 'audio' | 'api' | 'fallback' | 'unconfigured'
+      embedOpen: false,
+      loadedIdx: -1,
+      lastClickPlayAt: 0,
       ctrl: null,
       timers: new Set(),
       offs: [],
     };
+    const audio = new Audio();
+    audio.preload = 'none';
+    const syncAudioVol = () => {
+      try {
+        const m = isMuted(), v = getVolume();
+        audio.muted = m;
+        audio.volume = m ? 0 : Math.min(1, Math.max(0, v));
+      } catch (_) {}
+    };
+    syncAudioVol();
+    let rafId = 0;
+    const stopRaf = () => { if (rafId) { cancelAnimationFrame(rafId); rafId = 0; } };
+    const startRaf = () => {
+      if (rafId || st.dead || st.mode !== 'audio') return;
+      const tick = () => {
+        rafId = 0;
+        if (st.dead || st.mode !== 'audio' || audio.paused) return;
+        if (!st.seeking) {
+          if (isFinite(audio.duration) && audio.duration > 0) st.dur = audio.duration * 1000;
+          st.pos = Math.max(0, (audio.currentTime || 0) * 1000);
+          renderPos();
+        }
+        rafId = requestAnimationFrame(tick);
+      };
+      rafId = requestAnimationFrame(tick);
+    };
+    const hasAnyPreview = () => st.tracks.some((t) => typeof t.preview === 'string' && /^https:\/\//.test(t.preview));
     const later = (fn, ms) => { const t = setTimeout(() => { st.timers.delete(t); if (!st.dead) fn(); }, ms); st.timers.add(t); return t; };
     const clear = (t) => { if (t) { clearTimeout(t); st.timers.delete(t); } };
     const on = (el, ev, fn, opt) => { el.addEventListener(ev, fn, opt); st.offs.push(() => el.removeEventListener(ev, fn, opt)); };
@@ -230,7 +265,13 @@ export default {
         </section>
       </div>
       <div class="mu-dock">
-        <div class="xp-groupbox mu-group">
+        <div class="mu-strip">
+          <span class="mu-strip-dot" aria-hidden="true"></span>
+          <span class="mu-strip-txt">Ready — click any song or press Play</span>
+          <a class="mu-strip-full mu-track-link" target="_blank" rel="noopener noreferrer" hidden>Open full track</a>
+          <button class="xp-btn mu-embed-toggle" type="button" data-act="toggle-embed" title="Open official Spotify player for logged-in full songs">Spotify player</button>
+        </div>
+        <div class="xp-groupbox mu-group" hidden>
           <span class="mu-group-cap">Spotify player</span>
           <span class="mu-group-note" hidden>${SVG.info}<span class="full">Playing 30-second previews · log in to Spotify for full songs</span><span class="short">30-sec previews · log in for full songs</span></span>
           <div class="mu-embed"><div class="mu-embed-slot"></div><div class="mu-embed-wait">Loading the Spotify player...</div></div>
@@ -266,6 +307,7 @@ export default {
       thead: $('thead'), cover: $('.mu-cover'), name: $('.mu-name'), owner: $('.mu-owner'), count: $('.mu-count'),
       details: $('.mu-details'), pane: $('.mu-pane'), find: $('.mu-find'), findbar: $('.mu-findbar'), findcount: $('.mu-findcount'),
       slot: $('.mu-embed-slot'), embed: $('.mu-embed'), wait: $('.mu-embed-wait'), note: $('.mu-group-note'), cap: $('.mu-group-cap'),
+      group: $('.mu-group'), stripTxt: $('.mu-strip-txt'), trackLink: $('.mu-track-link'), embedToggle: $('.mu-embed-toggle'),
       balloon: $('.mu-balloon'), seek: $('.mu-seek'), fill: $('.mu-seek-fill'), thumb: $('.mu-seek-thumb'),
       nowArt: $('.mu-now-art'), nowTitle: $('.mu-now-title'), nowArtist: $('.mu-now-artist'),
       el: $('.mu-el'), tot: $('.mu-tot'), elS: $('.mu-el-s'), totS: $('.mu-tot-s'), play: $('.mu-play'), prev: $('.mu-prev'), next: $('.mu-next'),
@@ -442,26 +484,50 @@ export default {
       els.note.title = 'Spotify plays full songs when you are logged in to Spotify in this browser.';
     }
 
+    function updateStrip() {
+      if (!els.stripTxt) return;
+      const t = st.tracks[st.cur];
+      const id = t ? trackId(t.uri) : null;
+      if (els.trackLink) {
+        if (id && st.mode === 'audio') { els.trackLink.href = `https://open.spotify.com/track/${id}`; els.trackLink.hidden = false; }
+        else els.trackLink.hidden = true;
+      }
+      if (els.embedToggle) {
+        els.embedToggle.hidden = st.mode === 'unconfigured' || !st.playlistId;
+        els.embedToggle.textContent = st.embedOpen ? 'Hide Spotify' : 'Spotify player';
+      }
+      if (st.mode === 'unconfigured') els.stripTxt.textContent = 'No playlist configured — set one in /admin';
+      else if (st.embedOpen) els.stripTxt.textContent = 'Official Spotify player (log in for full tracks)';
+      else if (st.mode === 'audio' && st.buffering) els.stripTxt.textContent = 'Buffering preview…';
+      else if (st.mode === 'audio' && st.playing && t) els.stripTxt.textContent = 'Playing · 30s Spotify preview';
+      else if (st.mode === 'audio' && st.loadedIdx >= 0 && t) els.stripTxt.textContent = 'Paused · 30s Spotify preview';
+      else if (st.mode === 'audio') els.stripTxt.textContent = 'Ready — click any song or press Play';
+      else if (st.mode === 'loading') els.stripTxt.textContent = 'Loading playlist…';
+      else els.stripTxt.textContent = 'Use the Spotify player below';
+    }
     function renderNow() {
       const t = st.tracks[st.cur];
       if (t) { els.nowTitle.textContent = t.title; els.nowArtist.textContent = t.artists; els.nowTitle.title = t.title; }
       else if (st.mode === 'unconfigured') { els.nowTitle.textContent = 'No playlist configured'; els.nowArtist.textContent = 'Add a Spotify playlist in /admin'; }
       else if (!st.tracks.length && st.mode !== 'loading') { els.nowTitle.textContent = (st.data && st.data.name) || 'Featured Playlist'; els.nowArtist.textContent = 'Spotify playlist'; }
-      const dur = st.dur || (t && t.ms) || 0;
+      else { els.nowTitle.textContent = 'Nothing playing'; els.nowArtist.textContent = 'Click a song or press Play'; }
+      const dur = st.dur || (st.mode === 'audio' && t && t.preview ? 30000 : (t && t.ms)) || 0;
       els.tot.textContent = els.totS.textContent = dur ? fmtTime(dur) : '-:--';
       renderPos();
       els.play.innerHTML = st.playing ? SVG.pause : SVG.play;
       els.play.title = st.playing ? 'Pause' : 'Play';
       els.play.setAttribute('aria-label', els.play.title);
       els.play.classList.toggle('on', st.playing);
-      const canWalk = st.mode === 'api' && st.tracks.length > 0;
+      const canWalk = (st.mode === 'audio' || st.mode === 'api') && st.tracks.length > 0;
       els.prev.disabled = !canWalk;
       els.next.disabled = !canWalk;
       els.play.disabled = st.mode === 'loading';
       root.classList.toggle('is-playing', st.playing);
+      updateStrip();
     }
     function renderPos(posOverride) {
-      const dur = st.dur || (st.tracks[st.cur] && st.tracks[st.cur].ms) || 0;
+      const t = st.tracks[st.cur];
+      const dur = st.dur || (st.mode === 'audio' ? 30000 : (t && t.ms)) || 0;
       const pos = posOverride != null ? posOverride : st.pos;
       const f = dur ? Math.min(1, Math.max(0, pos / dur)) : 0;
       els.fill.style.width = (f * 100).toFixed(2) + '%';
@@ -472,34 +538,110 @@ export default {
       els.seek.setAttribute('aria-valuetext', `${fmtTime(pos)} of ${fmtTime(dur)}`);
     }
 
+    function stopSpotifyEmbed() {
+      if (st.ctrl) { try { st.ctrl.pause(); } catch (_) {} }
+      if (st.embedOpen) {
+        st.embedOpen = false;
+        els.group.hidden = true;
+      }
+      if (fallbackFrame) { fallbackFrame.src = 'about:blank'; fallbackFrame.remove(); fallbackFrame = null; }
+      if (st.ctrl) { try { st.ctrl.destroy(); } catch (_) {} st.ctrl = null; }
+      if (activeInstance === instance) activeInstance = null;
+      els.slot.textContent = '';
+      if (hasAnyPreview()) st.mode = 'audio';
+    }
+    function openSpotifyEmbed() {
+      if (!st.playlistId || st.dead) return;
+      stopRaf();
+      try { audio.pause(); } catch (_) {}
+      st.playing = false; st.buffering = false;
+      st.embedOpen = true;
+      els.group.hidden = false;
+      els.wait.hidden = false;
+      els.wait.textContent = 'Loading the Spotify player...';
+      root.classList.remove('is-ready');
+      renderNow(); paintRows();
+      loadIFrameAPI().then((api) => {
+        if (st.dead || !st.embedOpen) return;
+        createController(api);
+      }).catch((err) => {
+        if (st.dead || !st.embedOpen) return;
+        useFallback(err);
+      });
+    }
+    function toggleEmbed() {
+      if (st.embedOpen) {
+        stopSpotifyEmbed();
+        renderNow(); paintRows(); updateStatus();
+      } else {
+        openSpotifyEmbed();
+      }
+    }
+
     function playIdx(i, auto = false) {
       const t = st.tracks[i];
       if (!t) return;
       hideBalloon();
-      if (t.isPlayable === false || !t.uri) {
+      clear(hintTimer);
+      if (t.isPlayable === false) {
         if (++st.skipFails <= 5 && auto && st.tracks.length > 1) {
           showBalloon('Track unavailable', `"${t.title}" cannot be played right now. Skipping to the next song.`, 4000);
-          later(() => step(1, true), 600);
+          later(() => step(1, true), 500);
         } else {
           showBalloon('Track unavailable', `"${t.title}" is not playable in this browser. Try opening it on Spotify.`, 6000);
         }
         return;
       }
       if (!auto) st.skipFails = 0;
-      if (st.mode === 'fallback') {
-        // plain embed: swap it to the chosen song; the visitor presses play on it
-        const id = trackId(t.uri);
-        if (!id) {
-          showBalloon('Track unavailable', `"${t.title}" does not have a valid Spotify link.`, 6000);
+
+      // Primary path: instant, zero-lag native HTML5 audio using Spotify's official 30s MP3 preview.
+      if (t.preview && /^https:\/\//.test(t.preview)) {
+        if (st.embedOpen) stopSpotifyEmbed();
+        st.mode = 'audio';
+        const same = st.loadedIdx === i && audio.src === t.preview;
+        if (same && !auto) {
+          if (audio.paused) {
+            if (isFinite(audio.duration) && audio.currentTime >= audio.duration - 0.5) audio.currentTime = 0;
+            audio.play().catch(() => showBalloon('Tap Play to start audio', 'Your browser waited for a direct click.', 4500));
+          } else {
+            audio.pause();
+          }
+          select(i, true); renderNow(); updateStatus();
           return;
         }
+        st.cur = i; st.loadedIdx = i; st.pos = 0; st.dur = 0; st.lastPos = 0; st.lastDur = 0;
+        st.buffering = true; st.playing = false;
+        syncAudioVol();
+        audio.src = t.preview;
+        audio.currentTime = 0;
+        const p = audio.play();
+        if (p && p.catch) p.catch(() => {
+          st.buffering = false; st.playing = false; renderNow(); paintRows();
+          showBalloon('Playback blocked', 'Click the blue Play button to start the track.', 4500);
+        });
+        select(i, true);
+        renderNow();
+        updateStatus();
+        return;
+      }
+
+      // No preview URL for this track: fall back to the official Spotify embed.
+      if (st.mode === 'audio' && auto && st.tracks.length > 1 && ++st.skipFails <= 5) {
+        later(() => step(1, true), 400);
+        return;
+      }
+      if (st.mode === 'fallback') {
+        const id = trackId(t.uri);
+        if (!id) { showBalloon('Track unavailable', `"${t.title}" does not have a valid Spotify link.`, 6000); return; }
         if (fallbackFrame) fallbackFrame.src = `https://open.spotify.com/embed/track/${id}?utm_source=generator`;
         st.cur = i; st.pos = 0; st.dur = t.ms;
         select(i, true); renderNow(); updateStatus();
-        showBalloon('Press play on the Spotify player', `"${t.title}" is loaded in the player below.`, 7000);
         return;
       }
-      if (!st.ctrl) return;
+      if (!st.ctrl) {
+        if (!st.embedOpen && t.uri) { openSpotifyEmbed(); st.cur = i; st.loadedUri = t.uri; select(i, true); renderNow(); }
+        return;
+      }
       if (i === st.cur && st.loadedUri === t.uri) {
         st.ctrl.seek(0);
         st.ctrl.play();
@@ -535,6 +677,7 @@ export default {
       playIdx(i, auto);
     }
     function prev() {
+      if (st.mode === 'audio' && st.cur >= 0 && st.pos > 3000) { audio.currentTime = 0; st.pos = 0; renderPos(); return; }
       if (st.mode === 'api' && st.cur >= 0 && st.pos > 3000) { st.ctrl.seek(0); st.pos = 0; renderPos(); return; }
       step(-1);
     }
@@ -543,18 +686,78 @@ export default {
         showBalloon('No playlist configured', 'Paste a public Spotify playlist link in /admin → Settings → Music to start playing.', 7000);
         return;
       }
+      if (st.mode === 'audio') {
+        if (st.cur < 0 || st.loadedIdx !== st.cur) {
+          const target = st.sel >= 0 ? st.sel : (st.cur >= 0 ? st.cur : (st.view[0] ?? 0));
+          return playIdx(target);
+        }
+        if (audio.paused) {
+          syncAudioVol();
+          if (isFinite(audio.duration) && audio.currentTime >= audio.duration - 0.5) audio.currentTime = 0;
+          audio.play().catch(() => showBalloon('Playback blocked', 'Click the blue Play button once more to allow audio.', 4500));
+        } else {
+          audio.pause();
+        }
+        return;
+      }
       if (st.mode === 'fallback') {
-        showBalloon('Press play on the Spotify player', 'Use the green play button in the player below.', 6000);
+        showBalloon('Press play on the Spotify player', 'Use the play button in the Spotify player above.', 6000);
         return;
       }
       if (!st.ctrl) return;
       if (st.cur < 0 && st.tracks.length) {
-        // first press: start the selected song, or the first one in the list
         return playIdx(st.sel >= 0 ? st.sel : (st.view[0] ?? 0));
       }
       if (!st.playing) armAutoplayHint();
       st.ctrl.togglePlay();
     }
+
+    // Native HTML5 audio events (instant, zero iframe lag, synced with XP taskbar volume).
+    const offVol = onVolChange(() => syncAudioVol());
+    st.offs.push(offVol);
+    on(audio, 'loadedmetadata', () => {
+      if (st.dead || st.mode !== 'audio') return;
+      if (isFinite(audio.duration) && audio.duration > 0) st.dur = audio.duration * 1000;
+      renderNow();
+    });
+    on(audio, 'waiting', () => { if (!st.dead && st.mode === 'audio') { st.buffering = true; updateStrip(); } });
+    on(audio, 'playing', () => {
+      if (st.dead || st.mode !== 'audio') return;
+      st.skipFails = 0; st.buffering = false; st.playing = true;
+      if (isFinite(audio.duration) && audio.duration > 0) st.dur = audio.duration * 1000;
+      hideBalloon();
+      paintRows(); renderNow(); updateStatus();
+      startRaf();
+    });
+    on(audio, 'pause', () => {
+      if (st.dead || st.mode !== 'audio') return;
+      stopRaf(); st.buffering = false; st.playing = false;
+      paintRows(); renderNow(); updateStatus();
+    });
+    on(audio, 'timeupdate', () => {
+      if (st.dead || st.mode !== 'audio' || st.seeking) return;
+      st.pos = Math.max(0, (audio.currentTime || 0) * 1000);
+      if (isFinite(audio.duration) && audio.duration > 0) st.dur = audio.duration * 1000;
+      renderPos();
+    });
+    on(audio, 'ended', () => {
+      if (st.dead || st.mode !== 'audio') return;
+      stopRaf(); st.playing = false; st.pos = st.dur;
+      renderPos(); paintRows(); renderNow();
+      step(1, true);
+    });
+    on(audio, 'error', () => {
+      if (st.dead || st.mode !== 'audio' || !audio.src) return;
+      stopRaf(); st.buffering = false; st.playing = false;
+      const t = st.tracks[st.cur];
+      if (++st.skipFails <= 5 && st.tracks.length > 1) {
+        showBalloon('Preview unavailable', `${t ? `"${t.title}"` : 'Track'} failed to stream — skipping ahead.`, 3500);
+        later(() => step(1, true), 450);
+      } else {
+        showBalloon('Audio unavailable', 'Previews could not stream right now. Click Spotify player or Listen on Spotify.', 6000);
+      }
+      paintRows(); renderNow(); updateStatus();
+    });
 
     function onPlayback(e) {
       const d = e && e.data;
@@ -586,36 +789,39 @@ export default {
     }
     let seekPid = null;
     on(els.seek, 'pointerdown', (ev) => {
-      if (st.mode !== 'api' || st.cur < 0 || !(st.dur || st.tracks[st.cur])) return;
+      if ((st.mode !== 'audio' && st.mode !== 'api') || st.cur < 0 || !(st.dur || st.tracks[st.cur])) return;
       seekPid = ev.pointerId;
       try { els.seek.setPointerCapture(ev.pointerId); } catch (_) { /* fine */ }
       st.seeking = true;
       els.seek.classList.add('drag');
-      renderPos(seekFrac(ev) * (st.dur || st.tracks[st.cur].ms));
+      renderPos(seekFrac(ev) * (st.dur || (st.mode === 'audio' ? 30000 : st.tracks[st.cur].ms)));
       ev.preventDefault();
     });
     on(els.seek, 'pointermove', (ev) => {
       if (!st.seeking || ev.pointerId !== seekPid) return;
-      renderPos(seekFrac(ev) * (st.dur || st.tracks[st.cur].ms));
+      renderPos(seekFrac(ev) * (st.dur || (st.mode === 'audio' ? 30000 : st.tracks[st.cur].ms)));
     });
     const endSeek = (ev) => {
       if (!st.seeking || ev.pointerId !== seekPid) return;
-      const dur = st.dur || st.tracks[st.cur].ms;
+      const dur = st.dur || (st.mode === 'audio' ? 30000 : st.tracks[st.cur].ms);
       const ms = seekFrac(ev) * dur;
       st.seeking = false; seekPid = null;
       els.seek.classList.remove('drag');
       st.pos = ms; renderPos();
-      st.ctrl && st.ctrl.seek(Math.max(0, ms / 1000));
+      if (st.mode === 'audio') { try { audio.currentTime = Math.max(0, ms / 1000); } catch (_) {} }
+      else if (st.ctrl) st.ctrl.seek(Math.max(0, ms / 1000));
     };
     on(els.seek, 'pointerup', endSeek);
     on(els.seek, 'pointercancel', (ev) => { if (ev.pointerId === seekPid) { st.seeking = false; els.seek.classList.remove('drag'); renderPos(); } });
     on(els.seek, 'keydown', (ev) => {
-      if (st.mode !== 'api' || st.cur < 0) return;
+      if ((st.mode !== 'audio' && st.mode !== 'api') || st.cur < 0) return;
       const d = { ArrowLeft: -5000, ArrowRight: 5000, ArrowDown: -5000, ArrowUp: 5000, PageDown: -30000, PageUp: 30000 }[ev.key];
       if (ev.key === 'Home' || ev.key === 'End' || d) {
-        const dur = st.dur || st.tracks[st.cur].ms;
+        const dur = st.dur || (st.mode === 'audio' ? 30000 : st.tracks[st.cur].ms);
         st.pos = ev.key === 'Home' ? 0 : ev.key === 'End' ? Math.max(0, dur - 1000) : Math.min(dur, Math.max(0, st.pos + d));
-        renderPos(); st.ctrl.seek(st.pos / 1000);
+        renderPos();
+        if (st.mode === 'audio') { try { audio.currentTime = st.pos / 1000; } catch (_) {} }
+        else if (st.ctrl) st.ctrl.seek(st.pos / 1000);
         ev.preventDefault();
       }
     });
@@ -643,13 +849,15 @@ export default {
       const i = rowIdx(ev);
       if (i < 0) return;
       els.wrap.focus({ preventScroll: true });
-      if (ctx.isMobile || ev.pointerType === 'touch') { select(i); playIdx(i); return; }
+      st.lastClickPlayAt = performance.now();
       select(i);
+      playIdx(i);
     });
     on(els.tbody, 'dblclick', (ev) => {
       if (ev.target.closest('a')) return;
+      if (performance.now() - st.lastClickPlayAt < 450) return;
       const i = rowIdx(ev);
-      if (i >= 0 && !ctx.isMobile) playIdx(i);
+      if (i >= 0) playIdx(i);
     });
     on(els.wrap, 'keydown', (ev) => {
       if (ev.target !== els.wrap) return;
@@ -720,7 +928,11 @@ export default {
       playAll();
     }
     const onShuffleAsk = () => shufflePlay();
-    const onRoomLeave = () => { if (st.ctrl && st.playing) { try { st.ctrl.pause(); } catch (_) {} } };
+    const onRoomLeave = () => {
+      stopRaf();
+      try { audio.pause(); } catch (_) {}
+      if (st.ctrl && st.playing) { try { st.ctrl.pause(); } catch (_) {} }
+    };
     addEventListener('kz-music-shuffle', onShuffleAsk);
     addEventListener('kz-room-leave', onRoomLeave);
     function playAll() {
@@ -739,6 +951,7 @@ export default {
         case 'play': if (st.sel >= 0) playIdx(st.sel); else togglePlay(); break;
         case 'playall': playAll(); break;
         case 'shuffle': toggleShuffle(); break;
+        case 'toggle-embed': toggleEmbed(); break;
         case 'spotify': {
           const u = playlistUrl();
           if (u) window.open(u, '_blank', 'noopener,noreferrer');
@@ -755,6 +968,7 @@ export default {
     }
     on(root.querySelector('.mu-toolbar'), 'click', (ev) => { const b = ev.target.closest('[data-act]'); if (b && !b.disabled) doAction(b.dataset.act); });
     on(els.pane, 'click', (ev) => { const b = ev.target.closest('button[data-act]'); if (b) doAction(b.dataset.act); });
+    on(els.embedToggle, 'click', () => toggleEmbed());
     on($('.mu-go'), 'click', () => { if (st.filter) closeFind(); els.wrap.scrollTop = 0; els.wrap.focus(); });
 
     // ---------------------------------------------------------------- menus
@@ -916,16 +1130,29 @@ export default {
         root.dataset.state = st.mode;
         return;
       }
-      const apiP = loadIFrameAPI();
-      apiP.catch(() => {}); // handled below
       const data = await loadPlaylist(st.playlistId);
       if (st.dead) return;
       st.data = data;
-      st.tracks = data ? data.tracks.map((t, idx) => ({ idx, title: t.title, artists: t.artists || '', ms: Number(t.ms) || 0, uri: t.uri || '', isPlayable: t.isPlayable !== false })) : [];
+      st.tracks = data ? data.tracks.map((t, idx) => ({ idx, title: t.title, artists: t.artists || '', ms: Number(t.ms) || 0, uri: t.uri || '', preview: typeof t.preview === 'string' && /^https:\/\//.test(t.preview) ? t.preview : '', isPlayable: t.isPlayable !== false })) : [];
       buildRows();
       renderHeader();
+      if (hasAnyPreview()) {
+        // Zero third-party iframe overhead on open! Tracks stream natively with instant response.
+        st.mode = 'audio';
+        st.ready = true;
+        st.cur = 0;
+        select(0, false);
+        renderTable();
+        renderNow();
+        root.dataset.state = st.mode;
+        if (wantShuffle) { wantShuffle = false; setTimeout(shufflePlay, 120); }
+        return;
+      }
+      // Playlist has no preview MP3s: open official Spotify embed fallback automatically.
+      st.embedOpen = true;
+      els.group.hidden = false;
       try {
-        const api = await apiP;
+        const api = await loadIFrameAPI();
         if (st.dead) return;
         createController(api);
       } catch (err) {
@@ -937,7 +1164,7 @@ export default {
     })();
 
     // debug handle for the dev harness (non-enumerable, no globals)
-    Object.defineProperty(root, '_music', { value: { st, playIdx, togglePlay, step }, configurable: true });
+    Object.defineProperty(root, '_music', { value: { st, audio, playIdx, togglePlay, step, toggleEmbed }, configurable: true });
 
     return {
       onResize(w, h) { layout(w, h); },
@@ -947,6 +1174,8 @@ export default {
         removeEventListener('kz-music-shuffle', onShuffleAsk);
         removeEventListener('kz-room-leave', onRoomLeave);
         st.dead = true;
+        stopRaf();
+        try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (_) {}
         instance.destroy();
         st.timers.forEach((t) => clearTimeout(t)); st.timers.clear();
         st.offs.forEach((f) => f()); st.offs = [];

@@ -242,10 +242,30 @@
 
 .app-music .mu-empty { padding: 26px 20px; color: var(--mu-dim); text-align: center; line-height: 1.6; }
 
-/* ---------------------------------------------------------------- Spotify dock (official embed stays visible) */
-.app-music .mu-dock { flex: none; position: relative; padding: 10px 8px 6px; border-top: 1px solid #c9c5b3; box-shadow: inset 0 1px 0 #fff; }
+/* ---------------------------------------------------------------- Playback strip + on-demand Spotify embed */
+.app-music .mu-dock { flex: none; position: relative; padding: 6px 10px; border-top: 1px solid #c9c5b3; box-shadow: inset 0 1px 0 #fff; background: linear-gradient(180deg, #f5f4ec 0%, #ebe8da 100%); }
+.app-music .mu-strip {
+  display: flex; align-items: center; gap: 8px; min-height: 24px;
+}
+.app-music .mu-strip-dot {
+  flex: none; width: 7px; height: 7px; border-radius: 50%;
+  background: #a5a8b0; border: 1px solid #6b7280;
+}
+.app-music.is-playing .mu-strip-dot {
+  background: #28c745; border-color: #15803d;
+  box-shadow: 0 0 6px rgba(40,199,69,.65);
+}
+.app-music .mu-strip-txt {
+  flex: 1; min-width: 0; font-size: 11px; color: #374151;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.app-music .mu-strip-full {
+  flex: none; font-size: 11px; color: #1b4c9e; text-decoration: none; white-space: nowrap;
+}
+.app-music .mu-strip-full:hover { text-decoration: underline; }
+.app-music .mu-embed-toggle { flex: none; height: 21px; padding: 0 9px; font-size: 10px; }
 .app-music .mu-group {
-  position: relative; border: 1px solid #d0d0bf; border-radius: 4px; padding: 11px 8px 8px;
+  position: relative; margin-top: 10px; border: 1px solid #d0d0bf; border-radius: 4px; padding: 11px 8px 8px;
   background: rgba(255,255,255,.18);
 }
 .app-music .mu-group-cap, .app-music .mu-group-note {
