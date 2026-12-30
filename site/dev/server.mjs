@@ -125,6 +125,10 @@ const server = http.createServer(async (req, res) => {
       await handleApi(req, res, url);
     } else {
       if (req.method !== 'GET' && req.method !== 'HEAD') return sendText(res, 405, 'Method not allowed');
+      if (url.pathname === '/' && !['desktop', 'room', 'open', 'shot', 'direct', 'fps'].some((k) => url.searchParams.has(k))) {
+        res.writeHead(307, { Location: `/room${url.search}` });
+        return res.end();
+      }
       const rewrite = REWRITES.find(([re]) => re.test(url.pathname));
       const file = await resolveStatic(rewrite ? rewrite[1] : url.pathname);
       if (!file) return sendText(res, 404, 'Not found');
